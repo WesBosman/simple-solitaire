@@ -1,0 +1,363 @@
+/**
+ * Behavioral tests for the web UI: they drive the page through DOM events the
+ * way a player would, and assert on what ends up in the DOM / sent to the API.
+ */
+import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { makeDeck } from '../core/solitaire.js';
+import { canStack, findSeed, loadApp, parseCardId, type App } from './helpers/app';
+
+beforeAll(() => GlobalRegistrator.register());
+afterAll(() => GlobalRegistrator.unregister());
+
+const COLUMNS = [0, 1, 2, 3, 4, 5, 6];
+
+/** All (from, to) column pairs where the top card of `from` can go on `to`. */
+function tableauMoves(app: App) {
+  const moves: { from: number; to: number }[] = [];
+  for (const from of COLUMNS) {
+    for (const to of COLUMNS) {
+      if (from !== to && canStack(app.topOfColumn(from).id, app.topOfColumn(to).id)) {
+        moves.push({ from, to });
+      }
+    }
+  }
+  return moves;
+}
+
+describe('initial deal', () => {
+  test('deals 1..7 cards into the seven columns with only the last card face up', async () => {
+    const app = await loadApp(1);
+    for (const i of COLUMNS) {
+      const cards = app.column(i);
+      expect(cards).toHaveLength(i + 1);
+      cards.forEach((el, row) => expect(app.isFaceUp(el)).toBe(row === i));
+    }
+  });
+
+  test('foundations and waste start empty', async () => {
+    const app = await loadApp(1);
+    expect(app.wasteTop()).toBeNull();
+    for (const suit of ['spade', 'heart', 'club', 'diamond'] as const) {
+      expect(app.foundationTop(suit)).toBeNull();
+    }
+  });
+
+  test('different seeds produce different deals', async () => {
+    const deal = (app: App) => COLUMNS.flatMap((i) => app.columnIds(i)).join();
+    const a = deal(await loadApp(1));
+    const b = deal(await loadApp(2));
+    expect(a).not.toBe(b);
+  });
+
+  test('starts a game session with the API', async () => {
+    const app = await loadApp(1);
+    expect(app.fetchCalls).toEqual(['/api/games']);
+  });
+});
+
+describe('stock and waste', () => {
+  test('drawing deals the 24 remaining cards one at a time, then recycles', async () => {
+    const app = await loadApp(3);
+    const tableau = new Set(COLUMNS.flatMap((i) => app.columnIds(i)));
+
+    const drawn: string[] = [];
+    for (let i = 0; i < 24; i++) {
+      app.clickDeck();
+      const top = app.wasteTop()!;
+      expect(app.isFaceUp(top)).toBe(true);
+      drawn.push(top.id);
+    }
+    expect(new Set(drawn).size).toBe(24);
+    for (const id of drawn) expect(tableau.has(id)).toBe(false);
+
+    // Stock is empty: the next click turns the waste back over.
+    app.clickDeck();
+    expect(app.wasteTop()).toBeNull();
+
+    // And the stock deals again in the same order.
+    app.clickDeck();
+    expect(app.wasteTop()!.id).toBe(drawn[0]);
+    app.clickDeck();
+    expect(app.wasteTop()!.id).toBe(drawn[1]);
+  });
+});
+
+describe('moving cards between columns', () => {
+  test('a valid drop moves the card and exposes a face-down card that can be flipped', async () => {
+    const { app } = await findSeed((a) => tableauMoves(a).some((m) => m.from > 0));
+    const { from, to } = tableauMoves(app).find((m) => m.from > 0)!;
+    const moving = app.topOfColumn(from).id;
+    const fromBefore = app.columnIds(from);
+    const toBefore = app.columnIds(to);
+
+    app.drag(app.topOfColumn(from), app.columnEl(to));
+
+    expect(app.columnIds(to)).toEqual([...toBefore, moving]);
+    expect(app.columnIds(from)).toEqual(fromBefore.slice(0, -1));
+
+    // The newly exposed card is still face down until clicked.
+    const exposed = app.topOfColumn(from);
+    expect(app.isFaceUp(exposed)).toBe(false);
+    app.click(exposed);
+    expect(app.isFaceUp(app.topOfColumn(from))).toBe(true);
+    expect(app.topOfColumn(from).id).toBe(exposed.id);
+  });
+
+  test('clicking a face-down card that is not on top does nothing', async () => {
+    const app = await loadApp(1);
+    const buried = app.column(6)[0];
+    app.click(buried);
+    expect(app.isFaceUp(app.column(6)[0])).toBe(false);
+  });
+
+  test('an invalid drop returns the card to its column', async () => {
+    const app = await loadApp(1);
+    const pair = COLUMNS.flatMap((from) => COLUMNS.map((to) => ({ from, to }))).find(
+      ({ from, to }) => from !== to && !canStack(app.topOfColumn(from).id, app.topOfColumn(to).id),
+    )!;
+    const fromBefore = app.columnIds(pair.from);
+    const toBefore = app.columnIds(pair.to);
+
+    app.drag(app.topOfColumn(pair.from), app.columnEl(pair.to));
+
+    expect(app.columnIds(pair.from)).toEqual(fromBefore);
+    expect(app.columnIds(pair.to)).toEqual(toBefore);
+    expect(document.querySelector('.drag-ghost')).toBeNull();
+  });
+
+  test('dropping onto nothing returns the card to its column', async () => {
+    const app = await loadApp(1);
+    const before = app.columnIds(3);
+    app.drag(app.topOfColumn(3), null);
+    expect(app.columnIds(3)).toEqual(before);
+    expect(app.isFaceUp(app.topOfColumn(3))).toBe(true);
+  });
+
+  test('cards cannot be dragged onto a foundation', async () => {
+    const { app } = await findSeed((a) => COLUMNS.some((i) => parseCardId(a.topOfColumn(i).id).rank === 0));
+    const col = COLUMNS.find((i) => parseCardId(app.topOfColumn(i).id).rank === 0)!;
+    const ace = app.topOfColumn(col);
+    const before = app.columnIds(col);
+
+    app.drag(ace, app.foundationEl(parseCardId(ace.id).suitName));
+
+    expect(app.columnIds(col)).toEqual(before);
+    expect(app.foundationTop(parseCardId(ace.id).suitName)).toBeNull();
+  });
+
+  test('only a king can be dropped into an empty column', async () => {
+    // Need: column 1's single card can move somewhere, and a king sits on top of another column.
+    const { app } = await findSeed((a) => {
+      const canEmpty = COLUMNS.some((to) => to > 0 && canStack(a.topOfColumn(0).id, a.topOfColumn(to).id));
+      const hasKing = COLUMNS.some((i) => i > 0 && parseCardId(a.topOfColumn(i).id).rank === 12);
+      const hasNonKing = COLUMNS.some((i) => i > 0 && parseCardId(a.topOfColumn(i).id).rank !== 12);
+      return canEmpty && hasKing && hasNonKing;
+    });
+    const to = COLUMNS.find((t) => t > 0 && canStack(app.topOfColumn(0).id, app.topOfColumn(t).id))!;
+    app.drag(app.topOfColumn(0), app.columnEl(to));
+    expect(app.column(0)).toHaveLength(0);
+
+    const nonKingCol = COLUMNS.find((i) => i > 0 && parseCardId(app.topOfColumn(i).id).rank !== 12)!;
+    const nonKing = app.topOfColumn(nonKingCol).id;
+    app.drag(app.topOfColumn(nonKingCol), app.columnEl(0));
+    expect(app.column(0)).toHaveLength(0);
+    expect(app.topOfColumn(nonKingCol).id).toBe(nonKing);
+
+    const kingCol = COLUMNS.find((i) => i > 0 && parseCardId(app.topOfColumn(i).id).rank === 12)!;
+    const king = app.topOfColumn(kingCol).id;
+    app.drag(app.topOfColumn(kingCol), app.columnEl(0));
+    expect(app.columnIds(0)).toEqual([king]);
+  });
+
+  test('dragging a card moves every card stacked on top of it', async () => {
+    // Build a two-card run, then move the run onto a third column.
+    const { app } = await findSeed((a) =>
+      tableauMoves(a).some(({ from, to }) =>
+        COLUMNS.some((dest) => dest !== to && dest !== from && canStack(a.topOfColumn(to).id, a.topOfColumn(dest).id)),
+      ),
+    );
+    const { from, to } = tableauMoves(app).find(({ from, to }) =>
+      COLUMNS.some((dest) => dest !== to && dest !== from && canStack(app.topOfColumn(to).id, app.topOfColumn(dest).id)),
+    )!;
+    const dest = COLUMNS.find(
+      (d) => d !== to && d !== from && canStack(app.topOfColumn(to).id, app.topOfColumn(d).id),
+    )!;
+    app.drag(app.topOfColumn(from), app.columnEl(to));
+    const run = app.columnIds(to).slice(-2);
+    const destBefore = app.columnIds(dest);
+
+    app.drag(app.column(to).at(-2)!, app.columnEl(dest));
+
+    expect(app.columnIds(dest)).toEqual([...destBefore, ...run]);
+    expect(app.columnIds(to)).not.toContain(run[0]);
+    expect(app.columnIds(to)).not.toContain(run[1]);
+  });
+
+  test('a card can be dragged from the waste onto a column, revealing the previous waste card', async () => {
+    const playable = (a: App) => COLUMNS.find((i) => canStack(a.wasteTop()!.id, a.topOfColumn(i).id));
+    const { app } = await findSeed((a) => {
+      a.clickDeck();
+      a.clickDeck();
+      return playable(a) !== undefined;
+    });
+    app.clickDeck();
+    const first = app.wasteTop()!.id;
+    app.clickDeck();
+    const second = app.wasteTop()!.id;
+    const to = playable(app)!;
+
+    app.drag(app.wasteTop()!, app.columnEl(to));
+
+    expect(app.topOfColumn(to).id).toBe(second);
+    expect(app.wasteTop()!.id).toBe(first);
+  });
+});
+
+describe('foundations', () => {
+  test('double-clicking an ace moves it to its foundation', async () => {
+    const { app } = await findSeed((a) => aceOnTop(a) !== undefined);
+    const col = aceOnTop(app)!;
+    const ace = app.topOfColumn(col).id;
+    const before = app.columnIds(col);
+
+    app.doubleClick(app.topOfColumn(col));
+
+    expect(app.foundationTop(parseCardId(ace).suitName)!.id).toBe(ace);
+    expect(app.columnIds(col)).toEqual(before.slice(0, -1));
+  });
+
+  test('double-clicking a card that is not next for its foundation does nothing', async () => {
+    const { app } = await findSeed((a) => parseCardId(a.topOfColumn(6).id).rank > 0);
+    const before = app.columnIds(6);
+    app.doubleClick(app.topOfColumn(6));
+    expect(app.columnIds(6)).toEqual(before);
+    expect(app.foundationTop(parseCardId(before.at(-1)!).suitName)).toBeNull();
+  });
+
+  test('a card drawn to the waste can be double-clicked onto its foundation', async () => {
+    const { app } = await findSeed((a) => {
+      a.clickDeck();
+      a.clickDeck();
+      return parseCardId(a.wasteTop()!.id).rank === 0;
+    });
+    app.clickDeck();
+    const first = app.wasteTop()!.id;
+    app.clickDeck();
+    const ace = app.wasteTop()!.id;
+
+    app.doubleClick(app.wasteTop()!);
+
+    expect(app.foundationTop(parseCardId(ace).suitName)!.id).toBe(ace);
+    expect(app.wasteTop()!.id).toBe(first);
+  });
+
+  test('foundations build up in rank order: ace then two', async () => {
+    // Find a deal with an ace on top and the two of the same suit on top of another column.
+    const twoAfterAce = (a: App) => {
+      const col = aceOnTop(a);
+      if (col === undefined) return undefined;
+      const suit = parseCardId(a.topOfColumn(col).id).suit;
+      const two = COLUMNS.find((i) => {
+        const c = parseCardId(a.topOfColumn(i).id);
+        return c.rank === 1 && c.suit === suit;
+      });
+      return two === undefined ? undefined : { col, two };
+    };
+    const { app } = await findSeed((a) => twoAfterAce(a) !== undefined);
+    const { col, two } = twoAfterAce(app)!;
+    const twoId = app.topOfColumn(two).id;
+
+    app.doubleClick(app.topOfColumn(two));
+    expect(app.topOfColumn(two).id).toBe(twoId); // two before ace: rejected
+
+    app.doubleClick(app.topOfColumn(col));
+    app.doubleClick(app.topOfColumn(two));
+    expect(app.foundationTop(parseCardId(twoId).suitName)!.id).toBe(twoId);
+  });
+});
+
+describe('game session', () => {
+  test('leaving the page reports a loss with the number of moves made', async () => {
+    const { app } = await findSeed((a) => tableauMoves(a).length > 0);
+    const { from, to } = tableauMoves(app)[0];
+    app.drag(app.topOfColumn(from), app.columnEl(to));
+
+    // Invalid moves, draws and flips are not counted.
+    app.drag(app.topOfColumn(to), app.columnEl(from));
+    app.clickDeck();
+
+    app.unload();
+    expect(await app.beaconPayloads()).toEqual([{ url: '/api/games/42/end', won: false, moveCount: 1 }]);
+  });
+
+  test('moves to a foundation are counted', async () => {
+    const { app } = await findSeed((a) => aceOnTop(a) !== undefined);
+    app.doubleClick(app.topOfColumn(aceOnTop(app)!));
+    app.unload();
+    expect((await app.beaconPayloads())[0].moveCount).toBe(1);
+  });
+});
+
+describe('finishing a game', () => {
+  const card = (label: string, faceUp = true) => ({
+    ...makeDeck().find((x) => x.displayString === label)!,
+    isFlipped: faceUp,
+  });
+  const run = (labels: string) => labels.split(' ').map((l) => card(l));
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  /** All 52 cards in four face-up runs, except A♦ face down on top of column 4. */
+  function almostDone() {
+    return {
+      stock: [],
+      waste: [],
+      foundations: { spade: [], heart: [], club: [], diamond: [] },
+      tableau: [
+        run('K♠ Q♥ J♠ 10♥ 9♠ 8♥ 7♠ 6♥ 5♠ 4♥ 3♠ 2♥ A♠'),
+        run('K♥ Q♠ J♥ 10♠ 9♥ 8♠ 7♥ 6♠ 5♥ 4♠ 3♥ 2♠ A♥'),
+        run('K♣ Q♦ J♣ 10♦ 9♣ 8♦ 7♣ 6♦ 5♣ 4♦ 3♣ 2♦ A♣'),
+        [...run('K♦ Q♣ J♦ 10♣ 9♦ 8♣ 7♦ 6♣ 5♦ 4♣ 3♦ 2♣'), card('A♦', false)],
+        [],
+        [],
+        [],
+      ],
+      moveCount: 10,
+    };
+  }
+
+  test('flipping the last face-down card auto-completes the game and reports a win', async () => {
+    const app = await loadApp(1, { state: almostDone(), autoCompleteDelay: 1 });
+    app.click(app.topOfColumn(3));
+
+    for (let waited = 0; app.beacons.length === 0 && waited < 3000; waited += 20) await sleep(20);
+
+    for (const suit of ['spade', 'heart', 'club', 'diamond'] as const) {
+      expect(parseCardId(app.foundationTop(suit)!.id)).toMatchObject({ rank: 12, suitName: suit });
+    }
+    for (const i of COLUMNS) expect(app.column(i)).toHaveLength(0);
+
+    const payloads = await app.beaconPayloads();
+    expect(payloads).toEqual([{ url: '/api/games/42/end', won: true, moveCount: 62 }]);
+
+    // A won game is not reported again as a loss when the page closes.
+    app.unload();
+    expect(app.beacons).toHaveLength(1);
+  });
+
+  test('auto-complete does not start while cards are still face down', async () => {
+    const state = almostDone();
+    // Move the face-down A♦ into its own column, so A♠ can be played while it stays hidden.
+    state.tableau[3].pop();
+    state.tableau[4] = [card('A♦', false)];
+    const app = await loadApp(1, { state, autoCompleteDelay: 1 });
+    app.doubleClick(app.topOfColumn(0)); // A♠ to foundation
+    await sleep(300);
+    expect(app.foundationTop('spade')!.id).toBe(card('A♠').id);
+    expect(app.foundationTop('heart')).toBeNull();
+  });
+});
+
+function aceOnTop(a: App) {
+  return COLUMNS.find((i) => parseCardId(a.topOfColumn(i).id).rank === 0);
+}

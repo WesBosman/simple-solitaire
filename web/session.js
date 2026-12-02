@@ -1,0 +1,29 @@
+/**
+ * Records game sessions with the server (see server/index.ts).
+ */
+export function createSession() {
+  /** @type {number | null} */
+  let gameId = null;
+
+  return {
+    async start() {
+      try {
+        const res = await fetch('/api/games', { method: 'POST' });
+        if (res.ok) gameId = (await res.json()).id;
+      } catch (_) {}
+    },
+
+    /**
+     * @param {boolean} won
+     * @param {number} moveCount
+     */
+    end(won, moveCount) {
+      if (!gameId) return;
+      const payload = JSON.stringify({ won, moveCount });
+      navigator.sendBeacon(
+        `/api/games/${gameId}/end`,
+        new Blob([payload], { type: 'application/json' }),
+      );
+    },
+  };
+}

@@ -1,0 +1,310 @@
+/**
+ * Web front end: renders the game state from core/solitaire.js into the page
+ * and turns clicks, taps and drags into engine actions. All game rules live
+ * in the engine; this file only deals with the DOM.
+ */
+import {
+  SUITS,
+  canAutoComplete,
+  drawFromStock,
+  findCard,
+  flipTopCard,
+  isWon,
+  moveToFoundation,
+  moveToTableau,
+  newGame,
+  nextFoundationMove,
+  suitColor,
+  suitString,
+} from '../core/solitaire.js';
+import { createSession } from './session.js';
+
+/** @typedef {import('../core/solitaire.js').Card} Card */
+/** @typedef {import('../core/solitaire.js').GameState} GameState */
+/** @typedef {import('../core/solitaire.js').Source} Source */
+
+const COLUMN_IDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'].map((n) => `column-${n}`);
+const FOUNDATION_IDS = {
+  heart: 'completed-hearts',
+  spade: 'completed-spades',
+  club: 'completed-clubs',
+  diamond: 'completed-diamonds',
+};
+const STACK_OFFSET_PX = 30;
+const DRAG_THRESHOLD_PX = 5;
+const DOUBLE_TAP_MS = 300;
+const AUTO_COMPLETE_DELAY_MS = 100;
+
+/**
+ * Start a game in the current page.
+ * @param {{ random?: () => number, state?: GameState, session?: ReturnType<typeof createSession>, autoCompleteDelay?: number }} [options]
+ *   `state` resumes a given game instead of dealing a new one.
+ *   `autoCompleteDelay` is the pause in ms between cards when auto-completing.
+ */
+export function startGame({
+  random = Math.random,
+  state = newGame({ random }),
+  session = createSession(),
+  autoCompleteDelay = AUTO_COMPLETE_DELAY_MS,
+} = {}) {
+  const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
+  const game = $('game');
+  const deckEl = $('deck');
+  const wasteEl = $('flipped-deck');
+  const columnEls = COLUMN_IDS.map($);
+  const foundationEls = /** @type {Record<string, HTMLElement>} */ (
+    Object.fromEntries(SUITS.map((s) => [s, $(FOUNDATION_IDS[s])]))
+  );
+
+  for (const suit of SUITS) foundationEls[suit].style.color = suitColor[suit === 'heart' || suit === 'diamond' ? 'red' : 'black'];
+
+  let finished = false;
+  let autoCompleting = false;
+
+  session.start();
+  const onUnload = () => session.end(false, state.moveCount);
+  window.addEventListener('beforeunload', onUnload);
+
+  // -------------------------------------------------------------------------
+  // Rendering
+  // -------------------------------------------------------------------------
+
+  function render() {
+    deckEl.innerHTML = state.stock.length > 0 ? '<div class="deck-card"></div>' : '<div class="empty"></div>';
+    const wasteTop = state.waste[state.waste.length - 1];
+    wasteEl.innerHTML = wasteTop ? cardHtml(wasteTop) : '<div class="empty"></div>';
+    state.tableau.forEach((column, i) => (columnEls[i].innerHTML = column.map(cardHtml).join('')));
+    for (const suit of SUITS) {
+      const pile = state.foundations[suit];
+      const top = pile[pile.length - 1];
+      foundationEls[suit].innerHTML = suitString[suit] + (top ? cardHtml(top) : '');
+    }
+  }
+
+  /** Re-render, sliding the given card from where it was drawn before. */
+  function renderAnimated(/** @type {string} */ cardId) {
+    const before = document.getElementById(cardId)?.getBoundingClientRect();
+    render();
+    const el = document.getElementById(cardId);
+    if (!before || !el) return;
+    const after = el.getBoundingClientRect();
+    el.style.zIndex = '10';
+    el.style.transform = `translate(${before.left - after.left}px, ${before.top - after.top}px)`;
+    el.offsetHeight; // force reflow so the transition starts from the old position
+    el.style.transition = 'transform 0.3s ease-out';
+    el.style.transform = 'translate(0, 0)';
+    setTimeout(() => {
+      el.style.transition = '';
+      el.style.transform = '';
+      el.style.zIndex = '';
+    }, 300);
+  }
+
+  // -------------------------------------------------------------------------
+  // Actions
+  // -------------------------------------------------------------------------
+
+  /** @returns {Source | null} where a card can be picked up from */
+  function sourceOf(/** @type {string} */ cardId) {
+    const loc = findCard(state, cardId);
+    if (loc?.pile === 'waste') return { pile: 'waste' };
+    if (loc?.pile === 'tableau') return { pile: 'tableau', column: loc.column, index: loc.index };
+    return null;
+  }
+
+  function sendToFoundation(/** @type {string} */ cardId) {
+    const from = sourceOf(cardId);
+    if (!from || !moveToFoundation(state, from)) return;
+    renderAnimated(cardId);
+    afterMove();
+  }
+
+  function afterMove() {
+    if (finished) return;
+    if (isWon(state)) {
+      finished = true;
+      window.removeEventListener('beforeunload', onUnload);
+      session.end(true, state.moveCount);
+    } else if (canAutoComplete(state) && !autoCompleting) {
+      autoComplete();
+    }
+  }
+
+  async function autoComplete() {
+    autoCompleting = true;
+    let move;
+    while ((move = nextFoundationMove(state))) {
+      moveToFoundation(state, move.from);
+      renderAnimated(move.card.id);
+      await new Promise((resolve) => setTimeout(resolve, autoCompleteDelay));
+    }
+    autoCompleting = false;
+    afterMove();
+  }
+
+  // -------------------------------------------------------------------------
+  // Input
+  // -------------------------------------------------------------------------
+
+  const cardFrom = (/** @type {Event} */ e) => /** @type {HTMLElement | null} */ (
+    /** @type {Element} */ (e.target).closest?.('.card')
+  );
+
+  deckEl.addEventListener('click', () => {
+    if (autoCompleting) return;
+    drawFromStock(state);
+    render();
+  });
+
+  // Click a face-down card on top of a column to turn it over.
+  game.addEventListener('click', (e) => {
+    const el = cardFrom(e);
+    if (!el || el.classList.contains('flipped') || autoCompleting) return;
+    const loc = findCard(state, el.id);
+    if (loc?.pile !== 'tableau' || loc.index !== state.tableau[loc.column].length - 1) return;
+    flipTopCard(state, loc.column);
+    render();
+    afterMove();
+  });
+
+  // Double-click (desktop) or double-tap (touch) sends a card to its foundation.
+  game.addEventListener('dblclick', (e) => {
+    const el = cardFrom(e);
+    if (el?.classList.contains('flipped') && !autoCompleting) sendToFoundation(el.id);
+  });
+
+  let lastTap = { id: '', time: 0 };
+  game.addEventListener(
+    'touchend',
+    (e) => {
+      const el = cardFrom(e);
+      if (!el?.classList.contains('flipped')) return;
+      const now = Date.now();
+      if (lastTap.id === el.id && now - lastTap.time < DOUBLE_TAP_MS) {
+        e.preventDefault();
+        lastTap = { id: '', time: 0 };
+        if (!autoCompleting) sendToFoundation(el.id);
+      } else {
+        lastTap = { id: el.id, time: now };
+      }
+    },
+    { passive: false },
+  );
+
+  // Drag a face-up card (and the cards on top of it) to another column.
+  /** @type {null | { pointerId: number, cardId: string, from: Source, startX: number, startY: number, ghost: HTMLElement | null, originLeft: number, originTop: number, dropColumn: number }} */
+  let drag = null;
+
+  game.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    const el = cardFrom(e);
+    if (!el?.classList.contains('flipped') || autoCompleting) return;
+    const from = sourceOf(el.id);
+    if (!from) return;
+
+    const rect = el.getBoundingClientRect();
+    drag = {
+      pointerId: e.pointerId,
+      cardId: el.id,
+      from,
+      startX: e.clientX,
+      startY: e.clientY,
+      ghost: null,
+      originLeft: rect.left,
+      originTop: rect.top,
+      dropColumn: -1,
+    };
+    el.setPointerCapture?.(e.pointerId);
+    document.addEventListener('pointermove', onPointerMove, { passive: false });
+    document.addEventListener('pointerup', onPointerUp, { passive: false });
+    document.addEventListener('pointercancel', onPointerCancel, { passive: false });
+    // Stop iOS from treating this as a scroll or zoom.
+    e.preventDefault();
+  });
+
+  /** Lift the dragged cards into a floating container that follows the pointer. */
+  function startDragging() {
+    if (!drag) return;
+    const ghost = document.createElement('div');
+    ghost.className = 'drag-ghost';
+    const sourceEl = /** @type {HTMLElement} */ (document.getElementById(drag.cardId)).parentElement;
+    const siblings = Array.from(sourceEl?.children ?? []).filter((c) => c.classList.contains('card'));
+    const stack = /** @type {HTMLElement[]} */ (siblings.slice(siblings.findIndex((c) => c.id === drag?.cardId)));
+    stack.forEach((el, i) => {
+      el.classList.add('dragging');
+      el.style.position = 'absolute';
+      el.style.top = `${i * STACK_OFFSET_PX}px`;
+      el.style.left = '0';
+      ghost.appendChild(el);
+    });
+    document.body.appendChild(ghost);
+    drag.ghost = ghost;
+  }
+
+  function onPointerMove(/** @type {PointerEvent} */ e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    e.preventDefault();
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.ghost) {
+      if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+      startDragging();
+    }
+    /** @type {HTMLElement} */ (drag.ghost).style.transform =
+      `translate(${drag.originLeft + dx}px, ${drag.originTop + dy}px)`;
+
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const column = under?.closest('.bottom-column');
+    drag.dropColumn = column ? columnEls.indexOf(/** @type {HTMLElement} */ (column)) : -1;
+  }
+
+  function onPointerUp(/** @type {PointerEvent} */ e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    endDrag(e, drag.ghost !== null && drag.dropColumn !== -1);
+  }
+
+  function onPointerCancel(/** @type {PointerEvent} */ e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    endDrag(e, false);
+  }
+
+  function endDrag(/** @type {PointerEvent} */ e, /** @type {boolean} */ drop) {
+    if (!drag) return;
+    document.removeEventListener('pointermove', onPointerMove);
+    document.removeEventListener('pointerup', onPointerUp);
+    document.removeEventListener('pointercancel', onPointerCancel);
+    const { ghost, from, dropColumn } = drag;
+    drag = null;
+    if (!ghost) return; // a tap, not a drag: leave the DOM alone so double-taps work
+
+    const moved = drop && moveToTableau(state, from, dropColumn) !== null;
+    ghost.remove();
+    render(); // puts the cards in their new column, or back where they came from
+    if (moved) afterMove();
+    e.preventDefault();
+  }
+
+  render();
+
+  return {
+    state,
+    render,
+  };
+}
+
+/**
+ * HTML for one card. Face-down cards render the same markup and are hidden
+ * by CSS, so a card keeps its element id however it is shown.
+ * @param {Card} card
+ */
+function cardHtml(card) {
+  return `<div id="${card.id}" class="card ${card.suitColor}${card.isFlipped ? ' flipped' : ''}">
+      <svg viewBox="0 0 100 150" xmlns="http://www.w3.org/2000/svg">
+        <text x="0" y="16" class="card-rank">${card.cardString}</text>
+        <text x="100" y="16" text-anchor="end" class="card-suit">${card.suitString}</text>
+        <text x="50" y="90" text-anchor="middle" class="card-suit-large">${card.suitString}</text>
+        <text x="0" y="130" class="card-suit">${card.suitString}</text>
+        <text x="100" y="130" text-anchor="end" class="card-rank">${card.cardString}</text>
+      </svg>
+    </div>`;
+}
