@@ -9,6 +9,17 @@
    --suit-black-color: black;
    --board-color: #1E5C3A;
    --game-padding: 1rem;
+   /* Extra room below the status bar when installed to the Home Screen; see below. */
+   --standalone-top-extra: 0px;
+}
+/*
+ * In a Home Screen app iOS blurs a strip just below the status bar that is a
+ * little taller than the safe-area inset, which smudged the header.
+ */
+@media (display-mode: standalone) {
+    :root {
+        --standalone-top-extra: 1rem;
+    }
 }
 body {
     font-size: var(--text-size);
@@ -26,7 +37,7 @@ body {
      * safe-area insets. They are 0 in a normal browser tab.
      */
     padding:
-        calc(var(--game-padding) + env(safe-area-inset-top, 0px))
+        calc(var(--game-padding) + env(safe-area-inset-top, 0px) + var(--standalone-top-extra))
         calc(var(--game-padding) + env(safe-area-inset-right, 0px))
         calc(var(--game-padding) + env(safe-area-inset-bottom, 0px))
         calc(var(--game-padding) + env(safe-area-inset-left, 0px));

@@ -122,8 +122,9 @@ export function startGame({
     state.tableau.forEach((column, i) => (columnEls[i].innerHTML = column.map(cardHtml).join('')));
     for (const suit of SUITS) {
       const pile = state.foundations[suit];
-      const top = pile[pile.length - 1];
-      foundationEls[suit].innerHTML = suitString[suit] + (top ? cardHtml(top) : '');
+      // Draw the card below the top one too, so it stays visible while a new
+      // card slides in on top of it.
+      foundationEls[suit].innerHTML = suitString[suit] + pile.slice(-2).map(cardHtml).join('');
     }
   }
 

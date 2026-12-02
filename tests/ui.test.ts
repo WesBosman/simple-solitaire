@@ -274,6 +274,14 @@ describe('foundations', () => {
     app.doubleClick(app.topOfColumn(col));
     app.doubleClick(app.topOfColumn(two));
     expect(app.foundationTop(parseCardId(twoId).suitName)!.id).toBe(twoId);
+    const foundation = app.foundationEl(parseCardId(twoId).suitName);
+
+    // The ace stays drawn under the two, so the pile never looks empty while
+    // the two slides in.
+    const drawn = Array.from(foundation.querySelectorAll('.card')).map((el) => el.id);
+    expect(drawn).toHaveLength(2);
+    expect(drawn[1]).toBe(twoId);
+    expect(parseCardId(drawn[0])).toMatchObject({ rank: 0, suit: parseCardId(twoId).suit });
   });
 });
 
