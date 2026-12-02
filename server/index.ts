@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { serveStatic } from 'hono/bun'
 import { logger } from 'hono/logger'
+import { etag } from 'hono/etag'
 import { eq, sql } from 'drizzle-orm'
 import { db } from './db'
 import { games } from './schema'
@@ -54,6 +55,19 @@ app.get('/api/stats', async (c) => {
   })
 })
 
+// Static files: browsers and Cloudflare must check for a newer copy on every
+// load, so a deploy shows up straight away; the ETag makes an unchanged file
+// a cheap 304.
+const staticEtag = etag()
+app.use('/*', async (c, next) => {
+  if (c.req.path.startsWith('/api/')) return next()
+  await next()
+  if (c.res.ok || c.res.status === 304) c.header('Cache-Control', 'no-cache')
+})
+app.use('/*', async (c, next) => {
+  if (c.req.path.startsWith('/api/')) return next()
+  return staticEtag(c, next)
+})
 app.use('/*', async (c, next) => {
   if (c.req.path.startsWith('/api/')) return next()
   return serveStatic({ root: './' })(c, next)

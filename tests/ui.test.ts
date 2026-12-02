@@ -91,10 +91,17 @@ describe('moving cards between columns', () => {
     const fromBefore = app.columnIds(from);
     const toBefore = app.columnIds(to);
 
+    const elementsBefore = [...app.column(from), ...app.column(to)];
+
     app.drag(app.topOfColumn(from), app.columnEl(to));
 
     expect(app.columnIds(to)).toEqual([...toBefore, moving]);
     expect(app.columnIds(from)).toEqual(fromBefore.slice(0, -1));
+    // Cards are moved, not rebuilt: every element is still the same object.
+    const elementsAfter = [...app.column(from), ...app.column(to)];
+    expect(elementsBefore.every((el) => elementsAfter.includes(el))).toBe(true);
+    expect(app.topOfColumn(to).classList.contains('dragging')).toBe(false);
+    expect(app.topOfColumn(to).style.position).toBe('');
 
     // The newly exposed card is still face down until clicked.
     const exposed = app.topOfColumn(from);
@@ -272,8 +279,12 @@ describe('foundations', () => {
     expect(app.topOfColumn(two).id).toBe(twoId); // two before ace: rejected
 
     app.doubleClick(app.topOfColumn(col));
+    const aceEl = app.foundationTop(parseCardId(twoId).suitName)!;
     app.doubleClick(app.topOfColumn(two));
     expect(app.foundationTop(parseCardId(twoId).suitName)!.id).toBe(twoId);
+    // The ace's element is left in place, not rebuilt (rebuilding made iOS Safari flash it).
+    expect(aceEl.isConnected).toBe(true);
+    expect(app.foundationEl(parseCardId(twoId).suitName).querySelector('.card')).toBe(aceEl);
     const foundation = app.foundationEl(parseCardId(twoId).suitName);
 
     // The ace stays drawn under the two, so the pile never looks empty while

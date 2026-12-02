@@ -115,17 +115,51 @@ export function startGame({
   // Rendering
   // -------------------------------------------------------------------------
 
-  function render() {
-    deckEl.innerHTML = state.stock.length > 0 ? '<div class="deck-card"></div>' : '<div class="empty"></div>';
-    const wasteTop = state.waste[state.waste.length - 1];
-    wasteEl.innerHTML = wasteTop ? cardHtml(wasteTop) : '<div class="empty"></div>';
-    state.tableau.forEach((column, i) => (columnEls[i].innerHTML = column.map(cardHtml).join('')));
-    for (const suit of SUITS) {
-      const pile = state.foundations[suit];
-      // Draw the card below the top one too, so it stays visible while a new
-      // card slides in on top of it.
-      foundationEls[suit].innerHTML = suitString[suit] + pile.slice(-2).map(cardHtml).join('');
+  // Each card gets one element for the whole game, moved between piles rather
+  // than rebuilt. Recreating the SVG cards on every move made iOS Safari blank
+  // them for a frame, so piles are only ever changed at the top.
+  /** @type {Map<string, HTMLElement>} */
+  const cardElements = new Map();
+  const div = (/** @type {string} */ className) => Object.assign(document.createElement('div'), { className });
+  const deckBack = div('deck-card');
+  const deckEmpty = div('empty');
+  const wasteEmpty = div('empty');
+  const suitLabels = Object.fromEntries(SUITS.map((suit) => [suit, document.createTextNode(suitString[suit])]));
+
+  function elementFor(/** @type {Card} */ card) {
+    let el = cardElements.get(card.id);
+    if (!el) {
+      const template = document.createElement('template');
+      template.innerHTML = cardHtml(card).trim();
+      el = /** @type {HTMLElement} */ (template.content.firstElementChild);
+      cardElements.set(card.id, el);
     }
+    const className = `card ${card.suitColor}${card.isFlipped ? ' flipped' : ''}`;
+    if (el.className !== className) el.className = className; // also drops .dragging
+    // Undo the positioning a drag gives cards; leave any slide animation running.
+    el.style.position = el.style.top = el.style.left = '';
+    return el;
+  }
+
+  /** Make `container`'s children exactly `nodes`, leaving the unchanged bottom of the pile alone. */
+  function setChildren(/** @type {Element} */ container, /** @type {Node[]} */ nodes) {
+    const current = Array.from(container.childNodes);
+    let same = 0;
+    while (same < current.length && same < nodes.length && current[same] === nodes[same]) same++;
+    for (const node of current.slice(same)) container.removeChild(node);
+    for (const node of nodes.slice(same)) container.appendChild(node);
+  }
+
+  function renderFoundation(/** @type {import('../core/solitaire.js').SuitName} */ suit, /** @type {Card[]} */ cards) {
+    setChildren(foundationEls[suit], [suitLabels[suit], ...cards.map(elementFor)]);
+  }
+
+  function render() {
+    setChildren(deckEl, [state.stock.length > 0 ? deckBack : deckEmpty]);
+    const wasteTop = state.waste[state.waste.length - 1];
+    setChildren(wasteEl, [wasteTop ? elementFor(wasteTop) : wasteEmpty]);
+    state.tableau.forEach((column, i) => setChildren(columnEls[i], column.map(elementFor)));
+    for (const suit of SUITS) renderFoundation(suit, state.foundations[suit]);
   }
 
   /** Re-render, sliding the given card from where it was drawn before. */
@@ -188,9 +222,7 @@ export function startGame({
       .map((suit) => ({ suit, el: foundationEls[suit], cards: state.foundations[suit] }));
     celebration = celebrateWin({
       foundations,
-      showFoundationTop: (suit, card) => {
-        foundationEls[suit].innerHTML = suitString[suit] + (card ? cardHtml(card) : '');
-      },
+      showFoundation: renderFoundation,
       summary: `${formatElapsed(clock.elapsedMs)} \u00b7 ${state.moveCount} moves`,
       onPlayAgain,
     });

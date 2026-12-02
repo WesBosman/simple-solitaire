@@ -54,6 +54,24 @@ describe('game API', () => {
     expect(stats.avgMoves).toBe(100);
   });
 
+  test('static files must be revalidated, and unchanged ones return 304', async () => {
+    const res = await call('GET', '/styles.css');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-cache');
+    const tag = res.headers.get('etag');
+    expect(tag).toBeTruthy();
+
+    const again = await app.fetch(
+      new Request('http://localhost/styles.css', { headers: { 'if-none-match': tag! } }),
+    );
+    expect(again.status).toBe(304);
+  });
+
+  test('API responses are not marked for revalidation', async () => {
+    const res = await call('GET', '/api/stats');
+    expect(res.headers.get('cache-control')).toBeNull();
+  });
+
   test('serves the game page for non-API paths', async () => {
     const res = await call('GET', '/index.html');
     expect(res.status).toBe(200);

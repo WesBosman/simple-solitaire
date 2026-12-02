@@ -16,21 +16,21 @@ const CONFETTI_RAIN_MS = 6000;
 /**
  * @param {{
  *   foundations: { suit: SuitName, el: HTMLElement, cards: Card[] }[],
- *   showFoundationTop: (suit: SuitName, card: Card | undefined) => void,
+ *   showFoundation: (suit: SuitName, cards: Card[]) => void,
  *   summary: string,
  *   onPlayAgain: () => void,
  *   random?: () => number,
  * }} options
  *   `foundations` in left-to-right order, cards ace first.
- *   `showFoundationTop` is called as each card leaves, to reveal the one below.
+ *   `showFoundation` is called with the cards left as each one leaves.
  * @returns {{ stop(): void }}
  */
-export function celebrateWin({ foundations, showFoundationTop, summary, onPlayAgain, random = Math.random }) {
+export function celebrateWin({ foundations, showFoundation, summary, onPlayAgain, random = Math.random }) {
   const banner = showBanner(summary, onPlayAgain);
   const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   if (reduceMotion) return { stop: () => banner.remove() };
 
-  const bounce = bouncingCards(foundations, showFoundationTop, random);
+  const bounce = bouncingCards(foundations, showFoundation, random);
   const confetti = confettiShower(random);
   return {
     stop() {
@@ -112,10 +112,10 @@ function animate(/** @type {(dt: number) => boolean} */ step) {
 
 /**
  * @param {{ suit: SuitName, el: HTMLElement, cards: Card[] }[]} foundations
- * @param {(suit: SuitName, card: Card | undefined) => void} showFoundationTop
+ * @param {(suit: SuitName, cards: Card[]) => void} showFoundation
  * @param {() => number} random
  */
-function bouncingCards(foundations, showFoundationTop, random) {
+function bouncingCards(foundations, showFoundation, random) {
   // Trails come from never clearing this canvas: each frame stamps the card again.
   const layer = overlayCanvas('celebration-trails');
   const { ctx } = layer;
@@ -137,8 +137,8 @@ function bouncingCards(foundations, showFoundationTop, random) {
       const card = pile.cards.pop();
       if (!card) continue;
       // Start from where the card is drawn on screen, then reveal the one below it.
-      const rect = (pile.el.querySelector('.card') ?? pile.el).getBoundingClientRect();
-      showFoundationTop(pile.suit, pile.cards[pile.cards.length - 1]);
+      const rect = (pile.el.querySelector('.card:last-of-type') ?? pile.el).getBoundingClientRect();
+      showFoundation(pile.suit, [...pile.cards]);
       const direction = random() < 0.5 ? -1 : 1;
       flying = {
         card,
