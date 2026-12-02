@@ -8,6 +8,7 @@
    --suit-red-color: red;
    --suit-black-color: black;
    --board-color: #1E5C3A;
+   --game-padding: 1rem;
 }
 body {
     font-size: var(--text-size);
@@ -19,7 +20,16 @@ body {
     height: 100vh;
     display: grid;
     grid-template-rows: calc(var(--card-height) + 10px) 1fr;
-    padding: 1rem;
+    /*
+     * When installed to the Home Screen the page draws under the status bar and
+     * notch (viewport-fit=cover + black-translucent status bar), so pad by the
+     * safe-area insets. They are 0 in a normal browser tab.
+     */
+    padding:
+        calc(var(--game-padding) + env(safe-area-inset-top, 0px))
+        calc(var(--game-padding) + env(safe-area-inset-right, 0px))
+        calc(var(--game-padding) + env(safe-area-inset-bottom, 0px))
+        calc(var(--game-padding) + env(safe-area-inset-left, 0px));
     box-sizing: border-box;
     column-gap: 1rem;
     row-gap: 0.5rem;
@@ -262,12 +272,12 @@ body {
         --text-size: 20px;
         --card-width: 2.5rem;
         --card-height: 4.5rem;
+        --game-padding: 0.5rem;
     }
-    
+
     #game {
         column-gap: 0.25rem;
         row-gap: 0.5rem;
-        padding: 0.5rem;
     }
     
     #top-row, #bottom-row, #completed-stacks {
