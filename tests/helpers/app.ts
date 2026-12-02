@@ -56,7 +56,20 @@ export type App = Awaited<ReturnType<typeof loadApp>>;
 /** Listeners the previous game added to window/document, removed before the next boot. */
 let leakedListeners: [EventTarget, string, any, any][] = [];
 
-export async function loadApp(seed: number, options: { state?: unknown; autoCompleteDelay?: number } = {}) {
+/** What the fake server reports, set by tests before loadApp. */
+let serverTotal = 0;
+let fetchFails = false;
+export function setServer(opts: { total?: number; offline?: boolean }) {
+  serverTotal = opts.total ?? 0;
+  fetchFails = opts.offline ?? false;
+}
+
+type StartOptions = { state?: unknown; autoCompleteDelay?: number; now?: () => number; clockTickMs?: number };
+let previousGame: { destroy(): void } | null = null;
+
+export async function loadApp(seed: number, options: StartOptions = {}) {
+  previousGame?.destroy();
+  previousGame = null;
   for (const [target, type, fn, opts] of leakedListeners) target.removeEventListener(type, fn, opts);
   leakedListeners = [];
   document.body.innerHTML = bodyHtml;
@@ -65,7 +78,9 @@ export async function loadApp(seed: number, options: { state?: unknown; autoComp
   const fetchCalls: string[] = [];
   (globalThis as any).fetch = async (url: string) => {
     fetchCalls.push(url);
-    return new Response(JSON.stringify({ id: 42 }), { status: 201 });
+    if (fetchFails) throw new TypeError('network down');
+    const body = url === '/api/stats' ? { total: serverTotal, won: 3, avgMoves: 120 } : { id: 42 };
+    return new Response(JSON.stringify(body), { status: url === '/api/stats' ? 200 : 201 });
   };
   (navigator as any).sendBeacon = (url: string, blob: Blob) => {
     beacons.push({ url, payload: blob });
@@ -149,6 +164,12 @@ export async function loadApp(seed: number, options: { state?: unknown; autoComp
     foundationEl(suit: keyof typeof FOUNDATION_IDS) {
       return $(FOUNDATION_IDS[suit]);
     },
+    gamesPlayed() {
+      return $('games-played').textContent;
+    },
+    gameTime() {
+      return $('game-time').textContent;
+    },
     unload() {
       window.dispatchEvent(new Event('beforeunload'));
     },
@@ -166,7 +187,7 @@ export async function findSeed(predicate: (app: App) => boolean, start = 1, limi
 }
 
 /** Boot the game against the current document. */
-async function bootGame(options: object) {
+async function bootGame(options: StartOptions) {
   const { startGame } = await import('../../web/ui.js');
-  startGame(options as any);
+  previousGame = startGame(options as any);
 }

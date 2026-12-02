@@ -14,7 +14,8 @@ This was a project I did in a weekend. It uses the browsers drag and drop api to
 
 - `core/solitaire.js` is the game engine: the rules, the deal, and all moves. It has no DOM or network code, and its state is plain JSON, so other front ends (like a native app) can reuse it.
 - `web/ui.js` renders engine state into the page and turns clicks, taps and drags into engine moves.
-- `web/session.js` records games with the API.
+- `core/clock.js` is a pausable game clock (pure; driven by any time source).
+- `web/session.js` records games with the API and fetches the all-time stats shown in the header.
 - `server/` is the Bun + Hono server and SQLite stats API.
 
 ## Tests
@@ -23,7 +24,7 @@ This was a project I did in a weekend. It uses the browsers drag and drop api to
 bun test
 ```
 
-- `tests/core.test.ts` covers the engine rules.
+- `tests/core.test.ts` covers the engine rules; `tests/clock.test.ts` the game clock.
 - `tests/ui.test.ts` plays the real page in happy-dom (seeded deals).
 - `tests/server.test.ts` covers the API against an in-memory database.
 

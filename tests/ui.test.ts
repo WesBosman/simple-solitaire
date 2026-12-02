@@ -5,7 +5,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { makeDeck } from '../core/solitaire.js';
-import { canStack, findSeed, loadApp, parseCardId, type App } from './helpers/app';
+import { canStack, findSeed, loadApp, parseCardId, setServer, type App } from './helpers/app';
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
@@ -52,7 +52,7 @@ describe('initial deal', () => {
 
   test('starts a game session with the API', async () => {
     const app = await loadApp(1);
-    expect(app.fetchCalls).toEqual(['/api/games']);
+    expect(app.fetchCalls).toEqual(['/api/games', '/api/stats']);
   });
 });
 
@@ -327,10 +327,17 @@ describe('finishing a game', () => {
   }
 
   test('flipping the last face-down card auto-completes the game and reports a win', async () => {
-    const app = await loadApp(1, { state: almostDone(), autoCompleteDelay: 1 });
+    let t = 0;
+    const app = await loadApp(1, { state: almostDone(), autoCompleteDelay: 1, now: () => t, clockTickMs: 5 });
+    t = 95_000;
     app.click(app.topOfColumn(3));
 
     for (let waited = 0; app.beacons.length === 0 && waited < 3000; waited += 20) await sleep(20);
+
+    // The clock stops when the game is won.
+    t = 500_000;
+    await sleep(20);
+    expect(app.gameTime()).toBe('1:35');
 
     for (const suit of ['spade', 'heart', 'club', 'diamond'] as const) {
       expect(parseCardId(app.foundationTop(suit)!.id)).toMatchObject({ rank: 12, suitName: suit });
@@ -355,6 +362,66 @@ describe('finishing a game', () => {
     await sleep(300);
     expect(app.foundationTop('spade')!.id).toBe(card('A♠').id);
     expect(app.foundationTop('heart')).toBeNull();
+  });
+});
+
+describe('header', () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  function fakeTime() {
+    let t = 1_000_000;
+    return { now: () => t, advance: (ms: number) => (t += ms) };
+  }
+  function setHidden(hidden: boolean) {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  test('shows the total games played by everyone, from the server', async () => {
+    setServer({ total: 12345 });
+    const app = await loadApp(1);
+    await sleep(0);
+    expect(app.gamesPlayed()).toBe('12,345');
+    // The game is registered before the total is fetched, so it is included.
+    expect(app.fetchCalls).toEqual(['/api/games', '/api/stats']);
+    setServer({});
+  });
+
+  test('shows a placeholder when the server cannot be reached', async () => {
+    setServer({ offline: true });
+    const app = await loadApp(1);
+    await sleep(0);
+    expect(app.gamesPlayed()).toBe('\u2013');
+    setServer({});
+  });
+
+  test('shows the time spent on the current game', async () => {
+    const time = fakeTime();
+    const app = await loadApp(1, { now: time.now, clockTickMs: 5 });
+    expect(app.gameTime()).toBe('0:00');
+    time.advance(83_000);
+    await sleep(20);
+    expect(app.gameTime()).toBe('1:23');
+  });
+
+  test('the clock pauses while the page is hidden', async () => {
+    const time = fakeTime();
+    const app = await loadApp(1, { now: time.now, clockTickMs: 5 });
+    time.advance(10_000);
+    setHidden(true);
+    time.advance(5 * 60_000); // app in the background
+    setHidden(false);
+    time.advance(2000);
+    await sleep(20);
+    expect(app.gameTime()).toBe('0:12');
+  });
+
+  test('a new game starts the clock from zero', async () => {
+    const time = fakeTime();
+    await loadApp(1, { now: time.now, clockTickMs: 5 });
+    time.advance(30_000);
+    const app = await loadApp(2, { now: time.now, clockTickMs: 5 });
+    await sleep(20);
+    expect(app.gameTime()).toBe('0:00');
   });
 });
 

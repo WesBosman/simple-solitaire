@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { serveStatic } from 'hono/bun'
 import { logger } from 'hono/logger'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { db } from './db'
 import { games } from './schema'
 
@@ -39,16 +39,19 @@ app.post('/api/games/:id/end', async (c) => {
 })
 
 app.get('/api/stats', async (c) => {
-  const all = await db.select().from(games)
-  const total = all.length
-  const won = all.filter((g) => g.won).length
-  const finished = all.filter((g) => g.moveCount !== null)
-  const avgMoves =
-    finished.length > 0
-      ? Math.round(finished.reduce((s, g) => s + (g.moveCount ?? 0), 0) / finished.length)
-      : null
+  const [row] = await db
+    .select({
+      total: sql<number>`count(*)`,
+      won: sql<number>`coalesce(sum(${games.won}), 0)`,
+      avgMoves: sql<number | null>`avg(${games.moveCount})`,
+    })
+    .from(games)
 
-  return c.json({ total, won, avgMoves })
+  return c.json({
+    total: row.total,
+    won: row.won,
+    avgMoves: row.avgMoves === null ? null : Math.round(row.avgMoves),
+  })
 })
 
 app.use('/*', async (c, next) => {

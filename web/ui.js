@@ -17,6 +17,7 @@ import {
   suitColor,
   suitString,
 } from '../core/solitaire.js';
+import { createGameClock, formatElapsed } from '../core/clock.js';
 import { createSession } from './session.js';
 
 /** @typedef {import('../core/solitaire.js').Card} Card */
@@ -34,18 +35,30 @@ const STACK_OFFSET_PX = 30;
 const DRAG_THRESHOLD_PX = 5;
 const DOUBLE_TAP_MS = 300;
 const AUTO_COMPLETE_DELAY_MS = 100;
+const CLOCK_TICK_MS = 1000;
 
 /**
  * Start a game in the current page.
- * @param {{ random?: () => number, state?: GameState, session?: ReturnType<typeof createSession>, autoCompleteDelay?: number }} [options]
+ * @param {{
+ *   random?: () => number,
+ *   state?: GameState,
+ *   session?: ReturnType<typeof createSession>,
+ *   now?: () => number,
+ *   autoCompleteDelay?: number,
+ *   clockTickMs?: number,
+ * }} [options]
  *   `state` resumes a given game instead of dealing a new one.
+ *   `now` is the time source for the game clock (ms, like Date.now).
  *   `autoCompleteDelay` is the pause in ms between cards when auto-completing.
+ *   `clockTickMs` is how often the time display refreshes.
  */
 export function startGame({
   random = Math.random,
   state = newGame({ random }),
   session = createSession(),
+  now = Date.now,
   autoCompleteDelay = AUTO_COMPLETE_DELAY_MS,
+  clockTickMs = CLOCK_TICK_MS,
 } = {}) {
   const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
   const game = $('game');
@@ -55,15 +68,38 @@ export function startGame({
   const foundationEls = /** @type {Record<string, HTMLElement>} */ (
     Object.fromEntries(SUITS.map((s) => [s, $(FOUNDATION_IDS[s])]))
   );
+  const gamesPlayedEl = $('games-played');
+  const gameTimeEl = $('game-time');
 
   for (const suit of SUITS) foundationEls[suit].style.color = suitColor[suit === 'heart' || suit === 'diamond' ? 'red' : 'black'];
 
   let finished = false;
   let autoCompleting = false;
 
-  session.start();
+  // Start this game's session first so the total includes it.
+  session
+    .start()
+    .then(() => session.stats())
+    .then((stats) => {
+      if (stats) gamesPlayedEl.textContent = stats.total.toLocaleString();
+    });
   const onUnload = () => session.end(false, state.moveCount);
   window.addEventListener('beforeunload', onUnload);
+
+  // Header: games played by everyone (filled in above once the server
+  // answers), and time spent on this game. The clock only runs while the page
+  // is visible.
+  const clock = createGameClock({ now });
+  const renderClock = () => (gameTimeEl.textContent = formatElapsed(clock.elapsedMs));
+  const onVisibilityChange = () => {
+    if (document.hidden) clock.pause();
+    else clock.start();
+    renderClock();
+  };
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  if (!document.hidden) clock.start();
+  const clockTimer = setInterval(renderClock, clockTickMs);
+  renderClock();
 
   // -------------------------------------------------------------------------
   // Rendering
@@ -123,6 +159,9 @@ export function startGame({
     if (finished) return;
     if (isWon(state)) {
       finished = true;
+      clock.stop();
+      clearInterval(clockTimer);
+      renderClock();
       window.removeEventListener('beforeunload', onUnload);
       session.end(true, state.moveCount);
     } else if (canAutoComplete(state) && !autoCompleting) {
@@ -289,6 +328,13 @@ export function startGame({
   return {
     state,
     render,
+    /** Stop timers and listeners outside the game board. */
+    destroy() {
+      clearInterval(clockTimer);
+      clock.stop();
+      window.removeEventListener('beforeunload', onUnload);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    },
   };
 }
 

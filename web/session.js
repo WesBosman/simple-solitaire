@@ -14,6 +14,19 @@ export function createSession() {
     },
 
     /**
+     * Totals across every game recorded on the server, or null if unavailable.
+     * @returns {Promise<{ total: number, won: number, avgMoves: number | null } | null>}
+     */
+    async stats() {
+      try {
+        const res = await fetch('/api/stats');
+        return res.ok ? await res.json() : null;
+      } catch (_) {
+        return null;
+      }
+    },
+
+    /**
      * @param {boolean} won
      * @param {number} moveCount
      */
