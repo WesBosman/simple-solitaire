@@ -317,3 +317,73 @@ body {
       font-size: 64px;
    }
 }
+/* Win celebration */
+.celebration-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+}
+.celebration-trails {
+    z-index: 900;
+}
+.celebration-confetti {
+    z-index: 950;
+}
+.win-banner {
+    position: fixed;
+    z-index: 1000;
+    left: 50%;
+    top: 40%;
+    transform: translate(-50%, -50%);
+    padding: 1.25rem 2.5rem 1.5rem;
+    border-radius: 12px;
+    background: rgba(18, 56, 35, 0.92);
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+    color: white;
+    text-align: center;
+    font-family: 'Crimson Text', 'Georgia', serif;
+    animation: win-banner-in 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.win-banner h2 {
+    margin: 0;
+    font-size: 2.75rem;
+    line-height: 1.1;
+}
+.win-summary {
+    margin: 0.25rem 0 1rem;
+    font-size: 1.25rem;
+    font-variant-numeric: tabular-nums;
+    color: rgba(255, 255, 255, 0.85);
+}
+.win-play-again {
+    font: inherit;
+    font-size: 1.25rem;
+    font-weight: 700;
+    padding: 0.4rem 1.5rem;
+    border: none;
+    border-radius: 999px;
+    background: #facc15;
+    color: #1E5C3A;
+    cursor: pointer;
+}
+.win-play-again:hover {
+    background: #fde047;
+}
+@keyframes win-banner-in {
+    from { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+    to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .win-banner { animation: none; }
+}
+@media (max-width: 768px) {
+    .win-banner {
+        padding: 1rem 1.75rem 1.25rem;
+        width: max-content;
+        max-width: calc(100vw - 2rem);
+    }
+    .win-banner h2 { font-size: 2.25rem; }
+}

@@ -328,8 +328,16 @@ describe('finishing a game', () => {
 
   test('flipping the last face-down card auto-completes the game and reports a win', async () => {
     let t = 0;
-    const app = await loadApp(1, { state: almostDone(), autoCompleteDelay: 1, now: () => t, clockTickMs: 5 });
+    let playAgain = 0;
+    const app = await loadApp(1, {
+      state: almostDone(),
+      autoCompleteDelay: 1,
+      now: () => t,
+      clockTickMs: 5,
+      onPlayAgain: () => playAgain++,
+    });
     t = 95_000;
+    expect(app.winBanner()).toBeNull();
     app.click(app.topOfColumn(3));
 
     for (let waited = 0; app.beacons.length === 0 && waited < 3000; waited += 20) await sleep(20);
@@ -350,6 +358,15 @@ describe('finishing a game', () => {
     // A won game is not reported again as a loss when the page closes.
     app.unload();
     expect(app.beacons).toHaveLength(1);
+
+    // The celebration banner shows the final time and moves, and offers a new game.
+    for (let waited = 0; !app.winBanner() && waited < 2000; waited += 20) await sleep(20);
+    const banner = app.winBanner()!;
+    expect(banner.querySelector('h2')!.textContent).toBe('You won!');
+    expect(banner.querySelector('.win-summary')!.textContent).toBe('1:35 \u00b7 62 moves');
+    expect(document.querySelectorAll('.win-banner')).toHaveLength(1);
+    (banner.querySelector('button') as HTMLButtonElement).click();
+    expect(playAgain).toBe(1);
   });
 
   test('auto-complete does not start while cards are still face down', async () => {
@@ -362,6 +379,7 @@ describe('finishing a game', () => {
     await sleep(300);
     expect(app.foundationTop('spade')!.id).toBe(card('A♠').id);
     expect(app.foundationTop('heart')).toBeNull();
+    expect(app.winBanner()).toBeNull();
   });
 });
 

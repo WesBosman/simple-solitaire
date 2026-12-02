@@ -18,6 +18,7 @@ import {
   suitString,
 } from '../core/solitaire.js';
 import { createGameClock, formatElapsed } from '../core/clock.js';
+import { celebrateWin } from './celebration.js';
 import { createSession } from './session.js';
 
 /** @typedef {import('../core/solitaire.js').Card} Card */
@@ -36,6 +37,8 @@ const DRAG_THRESHOLD_PX = 5;
 const DOUBLE_TAP_MS = 300;
 const AUTO_COMPLETE_DELAY_MS = 100;
 const CLOCK_TICK_MS = 1000;
+/** Let the last card land on its foundation before celebrating. */
+const CELEBRATION_DELAY_MS = 400;
 
 /**
  * Start a game in the current page.
@@ -46,11 +49,13 @@ const CLOCK_TICK_MS = 1000;
  *   now?: () => number,
  *   autoCompleteDelay?: number,
  *   clockTickMs?: number,
+ *   onPlayAgain?: () => void,
  * }} [options]
  *   `state` resumes a given game instead of dealing a new one.
  *   `now` is the time source for the game clock (ms, like Date.now).
  *   `autoCompleteDelay` is the pause in ms between cards when auto-completing.
  *   `clockTickMs` is how often the time display refreshes.
+ *   `onPlayAgain` runs when the player asks for a new game after winning.
  */
 export function startGame({
   random = Math.random,
@@ -59,6 +64,7 @@ export function startGame({
   now = Date.now,
   autoCompleteDelay = AUTO_COMPLETE_DELAY_MS,
   clockTickMs = CLOCK_TICK_MS,
+  onPlayAgain = () => location.reload(),
 } = {}) {
   const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
   const game = $('game');
@@ -74,6 +80,10 @@ export function startGame({
   for (const suit of SUITS) foundationEls[suit].style.color = suitColor[suit === 'heart' || suit === 'diamond' ? 'red' : 'black'];
 
   let finished = false;
+  /** @type {{ stop(): void } | null} */
+  let celebration = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let celebrationTimer;
   let autoCompleting = false;
 
   // Start this game's session first so the total includes it.
@@ -164,9 +174,25 @@ export function startGame({
       renderClock();
       window.removeEventListener('beforeunload', onUnload);
       session.end(true, state.moveCount);
+      celebrationTimer = setTimeout(celebrate, CELEBRATION_DELAY_MS);
     } else if (canAutoComplete(state) && !autoCompleting) {
       autoComplete();
     }
+  }
+
+  function celebrate() {
+    const foundations = /** @type {HTMLElement[]} */ (Array.from(game.querySelectorAll('.completed-column')))
+      .map((el) => SUITS.find((suit) => foundationEls[suit] === el))
+      .filter((suit) => suit !== undefined)
+      .map((suit) => ({ suit, el: foundationEls[suit], cards: state.foundations[suit] }));
+    celebration = celebrateWin({
+      foundations,
+      showFoundationTop: (suit, card) => {
+        foundationEls[suit].innerHTML = suitString[suit] + (card ? cardHtml(card) : '');
+      },
+      summary: `${formatElapsed(clock.elapsedMs)} \u00b7 ${state.moveCount} moves`,
+      onPlayAgain,
+    });
   }
 
   async function autoComplete() {
@@ -330,6 +356,8 @@ export function startGame({
     render,
     /** Stop timers and listeners outside the game board. */
     destroy() {
+      clearTimeout(celebrationTimer);
+      celebration?.stop();
       clearInterval(clockTimer);
       clock.stop();
       window.removeEventListener('beforeunload', onUnload);

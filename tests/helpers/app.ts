@@ -64,7 +64,13 @@ export function setServer(opts: { total?: number; offline?: boolean }) {
   fetchFails = opts.offline ?? false;
 }
 
-type StartOptions = { state?: unknown; autoCompleteDelay?: number; now?: () => number; clockTickMs?: number };
+type StartOptions = {
+  state?: unknown;
+  autoCompleteDelay?: number;
+  now?: () => number;
+  clockTickMs?: number;
+  onPlayAgain?: () => void;
+};
 let previousGame: { destroy(): void } | null = null;
 
 export async function loadApp(seed: number, options: StartOptions = {}) {
@@ -166,6 +172,9 @@ export async function loadApp(seed: number, options: StartOptions = {}) {
     },
     gamesPlayed() {
       return $('games-played').textContent;
+    },
+    winBanner() {
+      return document.querySelector('.win-banner') as HTMLElement | null;
     },
     gameTime() {
       return $('game-time').textContent;
