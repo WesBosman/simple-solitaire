@@ -91,6 +91,7 @@
                 <div class="controls">
                     <button id="new-game" type="button">New game</button>
                     <button id="undo" type="button" disabled>Undo</button>
+                    <button id="open-stats" type="button">Stats</button>
                     <button id="open-settings" type="button">Settings</button>
                 </div>
                 <nav class="site-links" aria-label="Site">
@@ -107,6 +108,16 @@
                 <button id="confirm-new-game" type="button" class="primary">New game</button>
                 <button id="cancel-new-game" type="button">Keep playing</button>
             </div>
+        </div>
+        <div id="stats" class="panel" role="dialog" aria-modal="true" aria-labelledby="stats-title" hidden>
+            <h2 id="stats-title">Statistics</h2>
+            <div class="segmented">
+                <button type="button" data-stats-mode="1">Draw 1</button>
+                <button type="button" data-stats-mode="3">Draw 3</button>
+            </div>
+            <div id="stats-grid" class="stats-grid"></div>
+            <p class="note">Kept in this browser. A game counts once you make a move; starting a new game before winning counts as a loss.</p>
+            <button id="stats-done" type="button" class="primary panel-done">Done</button>
         </div>
         <div id="settings" class="panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
             <h2 id="settings-title">Settings</h2>
@@ -142,7 +153,7 @@
                     <button type="button" class="swatch" data-setting="cardBack" data-value="monogram"><span class="back-swatch" data-card-back="monogram"></span>Spade</button>
                 </div>
             </section>
-            <button id="settings-done" type="button" class="primary">Done</button>
+            <button id="settings-done" type="button" class="primary panel-done">Done</button>
         </div>
         <script src="./solitaire.js" type="module"></script>
     </body>

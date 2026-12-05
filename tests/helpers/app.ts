@@ -67,8 +67,8 @@ export function setServer(opts: { total?: number; offline?: boolean }) {
 type StartOptions = {
   state?: unknown;
   settings?: unknown;
-  /** Keep the settings saved by the previous game, as a reload would. */
-  keepSettings?: boolean;
+  /** Keep what the previous game saved in localStorage, as a reload would. */
+  keepStorage?: boolean;
   autoCompleteDelay?: number;
   now?: () => number;
   clockTickMs?: number;
@@ -81,7 +81,7 @@ export async function loadApp(seed: number, options: StartOptions = {}) {
   previousGame = null;
   for (const [target, type, fn, opts] of leakedListeners) target.removeEventListener(type, fn, opts);
   leakedListeners = [];
-  if (!options.keepSettings) localStorage.clear();
+  if (!options.keepStorage) localStorage.clear();
   document.body.innerHTML = bodyHtml;
 
   const beacons: { url: string; payload: any }[] = [];
@@ -232,6 +232,25 @@ export async function loadApp(seed: number, options: StartOptions = {}) {
     },
     drawNote() {
       return $('draw-note').textContent;
+    },
+    openStats() {
+      ($('open-stats') as HTMLButtonElement).click();
+    },
+    statsPanel() {
+      const el = $('stats');
+      return el.hidden ? null : el;
+    },
+    showStatsFor(mode: 1 | 3) {
+      (document.querySelector(`button[data-stats-mode="${mode}"]`) as HTMLButtonElement).click();
+    },
+    /** The Statistics panel's numbers, e.g. { Played: '2', 'Win rate': '50%' }. */
+    statsShown() {
+      return Object.fromEntries(
+        Array.from(document.querySelectorAll('#stats-grid .stat-tile')).map((tile) => [
+          tile.querySelector('.stat-label')!.textContent,
+          tile.querySelector('.stat-value')!.textContent,
+        ]),
+      );
     },
     stockIsEmpty() {
       return $('deck').querySelector('.deck-card') === null;

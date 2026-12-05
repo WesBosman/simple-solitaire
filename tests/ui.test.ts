@@ -404,6 +404,23 @@ describe('finishing a game', () => {
     expect(app.foundationTop('heart')).toBeNull();
     expect(app.winBanner()).toBeNull();
   });
+
+  test('a win counts in the statistics and is not picked up again after a reload', async () => {
+    let t = 0;
+    const app = await loadApp(1, { state: almostDone(), autoCompleteDelay: 1, now: () => t });
+    app.doubleClick(app.topOfColumn(0)); // A♠ up: a move, so the game is saved
+    expect(localStorage.getItem('savedGame')).not.toBeNull();
+    t = 65_000;
+    app.click(app.topOfColumn(3)); // the last face-down card: it finishes itself
+    for (let waited = 0; app.beacons.length === 0 && waited < 3000; waited += 20) await sleep(20);
+
+    expect(localStorage.getItem('savedGame')).toBeNull();
+    app.openStats();
+    expect(app.statsShown()).toEqual({
+      Played: '1', Won: '1', 'Win rate': '100%', 'Current streak': '1', 'Best streak': '1',
+      'Best time': '1:05', 'Fewest moves': '62',
+    });
+  });
 });
 
 describe('header', () => {
@@ -621,7 +638,7 @@ describe('settings', () => {
     app.choose('drawCount', '3');
     app.choose('cardBack', 'dots');
 
-    app = await loadApp(2, { keepSettings: true });
+    app = await loadApp(2, { keepStorage: true });
     expect(document.body.dataset.cardBack).toBe('dots');
     app.openSettings();
     expect(app.isChosen('drawCount', '3')).toBe(true);
@@ -700,5 +717,105 @@ describe('draw 3', () => {
     app.closeSettings();
     app.clickDeck();
     expect(app.wasteCards()).toHaveLength(1);
+  });
+});
+
+describe('picking up a game after a reload', () => {
+  const board = (app: App) => COLUMNS.map((i) => app.column(i).map((el) => `${el.id}${app.isFaceUp(el) ? '+' : '-'}`));
+
+  test('carries on with the same cards, time and undo, without counting a new game', async () => {
+    let t = 0;
+    let app = await loadApp(3, { now: () => t });
+    app.clickDeck();
+    app.clickDeck();
+    const waste = app.wasteTop()!.id;
+    const before = board(app);
+    t = 42_000;
+    app.unload(); // the page closes: the time is saved
+
+    app = await loadApp(99, { keepStorage: true, now: () => 0, clockTickMs: 5 });
+    expect(board(app)).toEqual(before);
+    expect(app.wasteTop()!.id).toBe(waste);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.gameTime()).toBe('0:42');
+    expect(app.fetchCalls).toEqual(['/api/stats']); // not POST /api/games again
+
+    // Undo still reaches back before the reload.
+    app.undo();
+    app.undo();
+    expect(app.wasteTop()).toBeNull();
+    expect(app.undoButton().disabled).toBe(true);
+  });
+
+  test('a game with no moves is not kept', async () => {
+    const first = board(await loadApp(3));
+    const app = await loadApp(4, { keepStorage: true });
+    expect(board(app)).not.toEqual(first);
+  });
+
+  test('keeps its own draw mode when the setting has changed since', async () => {
+    let app = await loadApp(3);
+    app.clickDeck(); // a Draw 1 game under way
+    app.openSettings();
+    app.choose('drawCount', '3');
+    app = await loadApp(5, { keepStorage: true });
+    app.clickDeck();
+    expect(app.wasteCards()).toHaveLength(1);
+  });
+
+  test('a damaged save is ignored', async () => {
+    localStorage.setItem('savedGame', '{"state": {"tableau": "nope"}');
+    const app = await loadApp(3, { keepStorage: true });
+    expect(app.column(6)).toHaveLength(7);
+    localStorage.setItem('savedGame', JSON.stringify({ state: { tableau: [] }, history: [] }));
+    const again = await loadApp(3, { keepStorage: true });
+    expect(again.column(6)).toHaveLength(7);
+  });
+});
+
+describe('statistics', () => {
+  test('starting a new game part-way through counts as a loss and drops the saved game', async () => {
+    let app = await loadApp(3, { onPlayAgain: () => {} });
+    app.clickDeck();
+    app.clickNewGame();
+    app.confirmNewGame();
+    expect(localStorage.getItem('savedGame')).toBeNull();
+
+    app = await loadApp(4, { keepStorage: true });
+    app.openStats();
+    expect(app.statsShown()).toMatchObject({ Played: '1', Won: '0', 'Win rate': '0%', 'Best time': '\u2013' });
+  });
+
+  test('a new game before any move does not count', async () => {
+    let app = await loadApp(3, { onPlayAgain: () => {} });
+    app.clickNewGame();
+    app = await loadApp(4, { keepStorage: true });
+    app.openStats();
+    expect(app.statsShown()).toMatchObject({ Played: '0', 'Win rate': '\u2013' });
+  });
+
+  test('Draw 1 and Draw 3 are counted apart, opening on the current mode', async () => {
+    const { recordResult } = await import('../web/stats.js');
+    const app = await loadApp(3, { settings: { drawCount: 3, drawPile: 'left', theme: 'felt', cardBack: 'classic' } });
+    recordResult(3, { won: true, elapsedMs: 300_000, moves: 120 });
+    recordResult(3, { won: true, elapsedMs: 200_000, moves: 140 });
+    recordResult(3, { won: false, elapsedMs: 10_000, moves: 5 });
+    recordResult(1, { won: true, elapsedMs: 100_000, moves: 90 });
+
+    app.openStats();
+    expect(app.statsShown()).toEqual({
+      Played: '3', Won: '2', 'Win rate': '67%', 'Current streak': '0', 'Best streak': '2',
+      'Best time': '3:20', 'Fewest moves': '120',
+    });
+    app.showStatsFor(1);
+    expect(app.statsShown()).toMatchObject({ Played: '1', Won: '1', 'Best time': '1:40' });
+    app.pressKey('Escape');
+    expect(app.statsPanel()).toBeNull();
+  });
+
+  test('a damaged record starts from zero', async () => {
+    localStorage.setItem('stats', '{"1": {"played": "lots", "won": -4}, "3": 7}');
+    const { loadStats, emptyRecord } = await import('../web/stats.js');
+    expect(loadStats()).toEqual({ 1: emptyRecord(), 3: emptyRecord() });
   });
 });

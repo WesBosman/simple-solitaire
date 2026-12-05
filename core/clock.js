@@ -4,11 +4,13 @@
  */
 
 /**
- * @param {{ now?: () => number }} [options] `now` returns milliseconds, like Date.now
+ * @param {{ now?: () => number, elapsedMs?: number }} [options]
+ *   `now` returns milliseconds, like Date.now. `elapsedMs` is time already
+ *   spent, for a game picked up again.
  */
-export function createGameClock({ now = Date.now } = {}) {
+export function createGameClock({ now = Date.now, elapsedMs = 0 } = {}) {
   /** Time banked from earlier running periods. */
-  let banked = 0;
+  let banked = elapsedMs;
   /** When the current running period began, or null while paused/stopped. */
   /** @type {number | null} */
   let runningSince = null;

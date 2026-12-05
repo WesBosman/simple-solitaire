@@ -21,6 +21,8 @@ import { createGameClock, formatElapsed } from '../core/clock.js';
 import { celebrateWin } from './celebration.js';
 import { createSession } from './session.js';
 import { applySettings, createSettingsPanel, loadSettings } from './settings.js';
+import { clearSavedGame, loadSavedGame, saveGame } from './saved-game.js';
+import { createStatsPanel, recordResult } from './stats.js';
 
 /** @typedef {import('../core/solitaire.js').Card} Card */
 /** @typedef {import('../core/solitaire.js').GameState} GameState */
@@ -53,7 +55,8 @@ const CELEBRATION_DELAY_MS = 400;
  *   clockTickMs?: number,
  *   onPlayAgain?: () => void,
  * }} [options]
- *   `state` resumes a given game instead of dealing a new one.
+ *   `state` plays a given game. Without it the game saved in this browser
+ *   carries on if there is one, otherwise a new one is dealt.
  *   `settings` defaults to the ones saved in this browser.
  *   `now` is the time source for the game clock (ms, like Date.now).
  *   `autoCompleteDelay` is the pause in ms between cards when auto-completing.
@@ -63,13 +66,15 @@ const CELEBRATION_DELAY_MS = 400;
 export function startGame({
   random = Math.random,
   settings = loadSettings(),
-  state = newGame({ random, drawCount: settings.drawCount }),
+  state,
   session = createSession(),
   now = Date.now,
   autoCompleteDelay = AUTO_COMPLETE_DELAY_MS,
   clockTickMs = CLOCK_TICK_MS,
   onPlayAgain = () => location.reload(),
 } = {}) {
+  const resumed = state ? null : loadSavedGame();
+  state = state ?? resumed?.state ?? newGame({ random, drawCount: settings.drawCount });
   const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
   const game = $('game');
   const deckEl = $('deck');
@@ -95,26 +100,34 @@ export function startGame({
   let autoCompleting = false;
   /** The state before each of the player's moves, newest last, for Undo. */
   /** @type {GameState[]} */
-  const history = [];
+  const history = resumed?.history ?? [];
 
-  // Start this game's session first so the total includes it.
-  session
-    .start()
+  // Start this game's session first so the total includes it. A game picked
+  // up again after a reload is already counted.
+  if (resumed?.gameId) session.resume(resumed.gameId);
+  (resumed?.gameId ? Promise.resolve() : session.start())
     .then(() => session.stats())
     .then((stats) => {
       if (stats) gamesPlayedEl.textContent = stats.total.toLocaleString();
     });
-  const onUnload = () => session.end(false, state.moveCount);
+  const onUnload = () => {
+    persist();
+    session.end(false, state.moveCount);
+  };
   window.addEventListener('beforeunload', onUnload);
 
   // Header: games played by everyone (filled in above once the server
   // answers), and time spent on this game. The clock only runs while the page
   // is visible.
-  const clock = createGameClock({ now });
+  const clock = createGameClock({ now, elapsedMs: resumed?.elapsedMs ?? 0 });
   const renderClock = () => (gameTimeEl.textContent = formatElapsed(clock.elapsedMs));
   const onVisibilityChange = () => {
-    if (document.hidden) clock.pause();
-    else clock.start();
+    if (document.hidden) {
+      clock.pause();
+      persist();
+    } else {
+      clock.start();
+    }
     renderClock();
   };
   document.addEventListener('visibilitychange', onVisibilityChange);
@@ -206,6 +219,29 @@ export function startGame({
   const canUndo = () => history.length > 0 && !finished && !autoCompleting;
 
   /**
+   * Save the game in this browser so a reload carries on with it. A game with
+   * no moves yet, or a finished one, isn't kept.
+   */
+  function persist() {
+    if (history.length === 0 || finished) clearSavedGame();
+    else saveGame({ state, history, elapsedMs: clock.elapsedMs, gameId: session.id ?? null });
+  }
+
+  /** Leave this game for a new one; one under way counts as a loss. */
+  function dealNewGame() {
+    if (history.length > 0 && !finished) {
+      recordResult(drawCount(), { won: false, elapsedMs: clock.elapsedMs, moves: state.moveCount });
+    }
+    finished = true; // nothing more to save or report for this game
+    clearSavedGame();
+    window.removeEventListener('beforeunload', onUnload);
+    session.end(false, state.moveCount);
+    onPlayAgain();
+  }
+
+  const drawCount = () => /** @type {1 | 3} */ (state.drawCount ?? 1);
+
+  /**
    * Run one of the player's moves, remembering the state before it so it can
    * be undone. `action` returns whether the move happened.
    * @param {() => unknown} action
@@ -213,7 +249,10 @@ export function startGame({
   function play(action) {
     const before = JSON.parse(JSON.stringify(state));
     const moved = action();
-    if (moved) history.push(before);
+    if (moved) {
+      history.push(before);
+      persist();
+    }
     return moved;
   }
 
@@ -223,6 +262,7 @@ export function startGame({
     // Keep the same state object: the caller and tests hold on to it.
     Object.assign(state, before);
     render();
+    persist();
   }
 
   /** @returns {Source | null} where a card can be picked up from */
@@ -250,6 +290,8 @@ export function startGame({
       renderClock();
       window.removeEventListener('beforeunload', onUnload);
       session.end(true, state.moveCount);
+      recordResult(drawCount(), { won: true, elapsedMs: clock.elapsedMs, moves: state.moveCount });
+      clearSavedGame();
       celebrationTimer = setTimeout(celebrate, CELEBRATION_DELAY_MS);
     } else if (canAutoComplete(state) && !autoCompleting) {
       autoComplete();
@@ -428,9 +470,10 @@ export function startGame({
   // Toolbar: Undo, and New game, which asks first once a game is under way.
   undoButton.addEventListener('click', undo);
   const onKeyDown = (/** @type {KeyboardEvent} */ e) => {
-    if (e.key === 'Escape' && (!confirmEl.hidden || settingsPanel.isOpen)) {
+    if (e.key === 'Escape' && (!confirmEl.hidden || settingsPanel.isOpen || statsPanel.isOpen)) {
       confirmEl.hidden = true;
       settingsPanel.close();
+      statsPanel.close();
     } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       undo();
@@ -439,11 +482,11 @@ export function startGame({
   document.addEventListener('keydown', onKeyDown);
   newGameButton.addEventListener('click', () => {
     if (history.length > 0 && !finished) confirmEl.hidden = false;
-    else onPlayAgain();
+    else dealNewGame();
   });
   $('confirm-new-game').addEventListener('click', () => {
     confirmEl.hidden = true;
-    onPlayAgain();
+    dealNewGame();
   });
   $('cancel-new-game').addEventListener('click', () => (confirmEl.hidden = true));
 
@@ -468,8 +511,12 @@ export function startGame({
     },
   });
   $('open-settings').addEventListener('click', () => settingsPanel.open());
+  const statsPanel = createStatsPanel({ drawCount });
+  $('open-stats').addEventListener('click', () => statsPanel.open());
 
   render();
+  // A game picked up again may be ready to finish itself.
+  if (resumed) afterMove();
 
   return {
     state,

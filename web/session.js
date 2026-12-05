@@ -6,6 +6,20 @@ export function createSession() {
   let gameId = null;
 
   return {
+    /** The server's id for this game, once it has one. */
+    get id() {
+      return gameId;
+    },
+
+    /**
+     * Carry on recording a game the server already knows about, after a
+     * reload, instead of counting it again.
+     * @param {number} id
+     */
+    resume(id) {
+      gameId = id;
+    },
+
     async start() {
       try {
         const res = await fetch('/api/games', { method: 'POST' });
