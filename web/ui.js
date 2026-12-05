@@ -117,21 +117,29 @@ export function startGame({
   window.addEventListener('beforeunload', onUnload);
 
   // Header: games played by everyone (filled in above once the server
-  // answers), and time spent on this game. The clock only runs while the page
-  // is visible.
+  // answers), and time spent on this game. As in the iPhone app the clock
+  // starts with the player's first move (or a game picked up again), and it
+  // only runs while the page is visible.
   const clock = createGameClock({ now, elapsedMs: resumed?.elapsedMs ?? 0 });
+  let clockStarted = resumed !== null;
+  const startClock = () => {
+    if (clockStarted) return;
+    clockStarted = true;
+    if (!document.hidden) clock.start();
+    renderClock();
+  };
   const renderClock = () => (gameTimeEl.textContent = formatElapsed(clock.elapsedMs));
   const onVisibilityChange = () => {
     if (document.hidden) {
       clock.pause();
       persist();
-    } else {
+    } else if (clockStarted) {
       clock.start();
     }
     renderClock();
   };
   document.addEventListener('visibilitychange', onVisibilityChange);
-  if (!document.hidden) clock.start();
+  if (clockStarted && !document.hidden) clock.start();
   const clockTimer = setInterval(renderClock, clockTickMs);
   renderClock();
 
@@ -250,6 +258,7 @@ export function startGame({
     const before = JSON.parse(JSON.stringify(state));
     const moved = action();
     if (moved) {
+      startClock();
       history.push(before);
       persist();
     }
@@ -408,6 +417,7 @@ export function startGame({
   /** Lift the dragged cards into a floating container that follows the pointer. */
   function startDragging() {
     if (!drag) return;
+    startClock(); // picking up a card counts, even if it goes back
     const ghost = document.createElement('div');
     ghost.className = 'drag-ghost';
     const sourceEl = /** @type {HTMLElement} */ (document.getElementById(drag.cardId)).parentElement;

@@ -355,6 +355,7 @@ describe('finishing a game', () => {
       clockTickMs: 5,
       onPlayAgain: () => playAgain++,
     });
+    app.doubleClick(app.topOfColumn(0)); // A♠ up at 0:00: the clock starts with the first move
     t = 95_000;
     expect(app.winBanner()).toBeNull();
     app.click(app.topOfColumn(3));
@@ -452,9 +453,41 @@ describe('header', () => {
     setServer({});
   });
 
+  test('the clock waits for the first move', async () => {
+    const time = fakeTime();
+    const app = await loadApp(1, { now: time.now, clockTickMs: 5 });
+    time.advance(60_000); // looking at the deal
+    await sleep(20);
+    expect(app.gameTime()).toBe('0:00');
+    app.clickDeck();
+    time.advance(5_000);
+    await sleep(20);
+    expect(app.gameTime()).toBe('0:05');
+  });
+
+  test('picking up a card starts the clock, even if it goes back', async () => {
+    const time = fakeTime();
+    const app = await loadApp(1, { now: time.now, clockTickMs: 5 });
+    app.drag(app.topOfColumn(0), null);
+    time.advance(7_000);
+    await sleep(20);
+    expect(app.gameTime()).toBe('0:07');
+  });
+
+  test('a page hidden before the first move does not start the clock', async () => {
+    const time = fakeTime();
+    const app = await loadApp(1, { now: time.now, clockTickMs: 5 });
+    setHidden(true);
+    setHidden(false);
+    time.advance(30_000);
+    await sleep(20);
+    expect(app.gameTime()).toBe('0:00');
+  });
+
   test('shows the time spent on the current game', async () => {
     const time = fakeTime();
     const app = await loadApp(1, { now: time.now, clockTickMs: 5 });
+    app.clickDeck();
     expect(app.gameTime()).toBe('0:00');
     time.advance(83_000);
     await sleep(20);
@@ -464,6 +497,7 @@ describe('header', () => {
   test('the clock pauses while the page is hidden', async () => {
     const time = fakeTime();
     const app = await loadApp(1, { now: time.now, clockTickMs: 5 });
+    app.clickDeck();
     time.advance(10_000);
     setHidden(true);
     time.advance(5 * 60_000); // app in the background
@@ -475,7 +509,8 @@ describe('header', () => {
 
   test('a new game starts the clock from zero', async () => {
     const time = fakeTime();
-    await loadApp(1, { now: time.now, clockTickMs: 5 });
+    const first = await loadApp(1, { now: time.now, clockTickMs: 5 });
+    first.clickDeck();
     time.advance(30_000);
     const app = await loadApp(2, { now: time.now, clockTickMs: 5 });
     await sleep(20);
