@@ -55,7 +55,7 @@ const CELEBRATION_DELAY_MS = 400;
  *   `now` is the time source for the game clock (ms, like Date.now).
  *   `autoCompleteDelay` is the pause in ms between cards when auto-completing.
  *   `clockTickMs` is how often the time display refreshes.
- *   `onPlayAgain` runs when the player asks for a new game after winning.
+ *   `onPlayAgain` deals a new game: after a win, or from the New game button.
  */
 export function startGame({
   random = Math.random,
@@ -76,6 +76,9 @@ export function startGame({
   );
   const gamesPlayedEl = $('games-played');
   const gameTimeEl = $('game-time');
+  const undoButton = /** @type {HTMLButtonElement} */ ($('undo'));
+  const newGameButton = $('new-game');
+  const confirmEl = $('new-game-confirm');
 
   for (const suit of SUITS) foundationEls[suit].style.color = suitColor[suit === 'heart' || suit === 'diamond' ? 'red' : 'black'];
 
@@ -85,6 +88,9 @@ export function startGame({
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let celebrationTimer;
   let autoCompleting = false;
+  /** The state before each of the player's moves, newest last, for Undo. */
+  /** @type {GameState[]} */
+  const history = [];
 
   // Start this game's session first so the total includes it.
   session
@@ -160,6 +166,7 @@ export function startGame({
     setChildren(wasteEl, [wasteTop ? elementFor(wasteTop) : wasteEmpty]);
     state.tableau.forEach((column, i) => setChildren(columnEls[i], column.map(elementFor)));
     for (const suit of SUITS) renderFoundation(suit, state.foundations[suit]);
+    undoButton.disabled = !canUndo();
   }
 
   /** Re-render, sliding the given card from where it was drawn before. */
@@ -185,6 +192,28 @@ export function startGame({
   // Actions
   // -------------------------------------------------------------------------
 
+  const canUndo = () => history.length > 0 && !finished && !autoCompleting;
+
+  /**
+   * Run one of the player's moves, remembering the state before it so it can
+   * be undone. `action` returns whether the move happened.
+   * @param {() => unknown} action
+   */
+  function play(action) {
+    const before = JSON.parse(JSON.stringify(state));
+    const moved = action();
+    if (moved) history.push(before);
+    return moved;
+  }
+
+  function undo() {
+    if (!canUndo()) return;
+    const before = /** @type {GameState} */ (history.pop());
+    // Keep the same state object: the caller and tests hold on to it.
+    Object.assign(state, before);
+    render();
+  }
+
   /** @returns {Source | null} where a card can be picked up from */
   function sourceOf(/** @type {string} */ cardId) {
     const loc = findCard(state, cardId);
@@ -195,7 +224,7 @@ export function startGame({
 
   function sendToFoundation(/** @type {string} */ cardId) {
     const from = sourceOf(cardId);
-    if (!from || !moveToFoundation(state, from)) return;
+    if (!from || !play(() => moveToFoundation(state, from))) return;
     renderAnimated(cardId);
     afterMove();
   }
@@ -213,6 +242,8 @@ export function startGame({
     } else if (canAutoComplete(state) && !autoCompleting) {
       autoComplete();
     }
+    // Undo is off once the game is won or finishing itself.
+    undoButton.disabled = !canUndo();
   }
 
   function celebrate() {
@@ -250,7 +281,7 @@ export function startGame({
 
   deckEl.addEventListener('click', () => {
     if (autoCompleting) return;
-    drawFromStock(state);
+    play(() => drawFromStock(state));
     render();
   });
 
@@ -260,7 +291,7 @@ export function startGame({
     if (!el || el.classList.contains('flipped') || autoCompleting) return;
     const loc = findCard(state, el.id);
     if (loc?.pile !== 'tableau' || loc.index !== state.tableau[loc.column].length - 1) return;
-    flipTopCard(state, loc.column);
+    play(() => flipTopCard(state, loc.column));
     render();
     afterMove();
   });
@@ -375,12 +406,33 @@ export function startGame({
     drag = null;
     if (!ghost) return; // a tap, not a drag: leave the DOM alone so double-taps work
 
-    const moved = drop && moveToTableau(state, from, dropColumn) !== null;
+    const moved = drop && play(() => moveToTableau(state, from, dropColumn));
     ghost.remove();
     render(); // puts the cards in their new column, or back where they came from
     if (moved) afterMove();
     e.preventDefault();
   }
+
+  // Toolbar: Undo, and New game, which asks first once a game is under way.
+  undoButton.addEventListener('click', undo);
+  const onKeyDown = (/** @type {KeyboardEvent} */ e) => {
+    if (e.key === 'Escape' && !confirmEl.hidden) {
+      confirmEl.hidden = true;
+    } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      undo();
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
+  newGameButton.addEventListener('click', () => {
+    if (history.length > 0 && !finished) confirmEl.hidden = false;
+    else onPlayAgain();
+  });
+  $('confirm-new-game').addEventListener('click', () => {
+    confirmEl.hidden = true;
+    onPlayAgain();
+  });
+  $('cancel-new-game').addEventListener('click', () => (confirmEl.hidden = true));
 
   render();
 
@@ -395,6 +447,7 @@ export function startGame({
       clock.stop();
       window.removeEventListener('beforeunload', onUnload);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('keydown', onKeyDown);
     },
   };
 }

@@ -370,6 +370,10 @@ describe('finishing a game', () => {
       expect(parseCardId(app.foundationTop(suit)!.id)).toMatchObject({ rank: 12, suitName: suit });
     }
     for (const i of COLUMNS) expect(app.column(i)).toHaveLength(0);
+    // A won game can't be undone.
+    expect(app.undoButton().disabled).toBe(true);
+    app.undo();
+    expect(app.column(0)).toHaveLength(0);
 
     const payloads = await app.beaconPayloads();
     expect(payloads).toEqual([{ url: '/api/games/42/end', won: true, moveCount: 62 }]);
@@ -465,3 +469,120 @@ describe('header', () => {
 function aceOnTop(a: App) {
   return COLUMNS.find((i) => parseCardId(a.topOfColumn(i).id).rank === 0);
 }
+
+describe('undo', () => {
+  /** Every card's id and face, pile by pile: enough to tell two boards apart. */
+  const board = (app: App) => ({
+    columns: COLUMNS.map((i) => app.column(i).map((el) => `${el.id}${app.isFaceUp(el) ? '+' : '-'}`)),
+    waste: app.wasteTop()?.id ?? null,
+    foundations: (['spade', 'heart', 'club', 'diamond'] as const).map((s) => app.foundationTop(s)?.id ?? null),
+  });
+
+  test('is off until the player makes a move', async () => {
+    const app = await loadApp(1);
+    expect(app.undoButton().disabled).toBe(true);
+    app.clickDeck();
+    expect(app.undoButton().disabled).toBe(false);
+  });
+
+  test('puts a drawn card back on the stock', async () => {
+    const app = await loadApp(3);
+    app.clickDeck();
+    const first = app.wasteTop()!.id;
+    app.clickDeck();
+    app.undo();
+    expect(app.wasteTop()!.id).toBe(first);
+    app.undo();
+    expect(app.wasteTop()).toBeNull();
+    expect(app.undoButton().disabled).toBe(true);
+
+    // The stock deals the same cards again.
+    app.clickDeck();
+    expect(app.wasteTop()!.id).toBe(first);
+  });
+
+  test('takes back a move between columns, then the flip after it', async () => {
+    const { app } = await findSeed((a) => tableauMoves(a).some((m) => m.from > 0));
+    const { from, to } = tableauMoves(app).find((m) => m.from > 0)!;
+    const start = board(app);
+
+    app.drag(app.topOfColumn(from), app.columnEl(to));
+    const afterMove = board(app);
+    app.click(app.topOfColumn(from)); // turn over the card underneath
+    expect(app.isFaceUp(app.topOfColumn(from))).toBe(true);
+
+    app.undo();
+    expect(board(app)).toEqual(afterMove);
+    app.undo();
+    expect(board(app)).toEqual(start);
+  });
+
+  test('takes a card back off its foundation', async () => {
+    const { app } = await findSeed((a) => COLUMNS.some((i) => parseCardId(a.topOfColumn(i).id).rank === 0));
+    const col = COLUMNS.find((i) => parseCardId(app.topOfColumn(i).id).rank === 0)!;
+    const ace = app.topOfColumn(col).id;
+    const start = board(app);
+
+    app.doubleClick(app.topOfColumn(col));
+    expect(app.foundationTop(parseCardId(ace).suitName)!.id).toBe(ace);
+
+    app.undo();
+    expect(board(app)).toEqual(start);
+    expect(app.topOfColumn(col).id).toBe(ace);
+  });
+
+  test('a move that is not allowed leaves nothing to undo', async () => {
+    const app = await loadApp(1);
+    app.click(app.column(6)[0]); // a buried face-down card
+    app.doubleClick(app.topOfColumn(6)); // not an ace (seed 1)
+    expect(app.undoButton().disabled).toBe(true);
+  });
+
+  test('Cmd+Z and Ctrl+Z undo too', async () => {
+    const app = await loadApp(3);
+    app.clickDeck();
+    app.clickDeck();
+    app.pressKey('z', { metaKey: true });
+    app.pressKey('z', { ctrlKey: true });
+    expect(app.wasteTop()).toBeNull();
+  });
+});
+
+describe('new game', () => {
+  test('deals straight away before any move', async () => {
+    let dealt = 0;
+    const app = await loadApp(1, { onPlayAgain: () => dealt++ });
+    app.clickNewGame();
+    expect(dealt).toBe(1);
+    expect(app.newGameConfirm()).toBeNull();
+  });
+
+  test('asks first once a game is under way', async () => {
+    let dealt = 0;
+    const app = await loadApp(1, { onPlayAgain: () => dealt++ });
+    app.clickDeck();
+
+    app.clickNewGame();
+    expect(app.newGameConfirm()).not.toBeNull();
+    app.keepPlaying();
+    expect(app.newGameConfirm()).toBeNull();
+    expect(dealt).toBe(0);
+
+    app.clickNewGame();
+    app.pressKey('Escape');
+    expect(app.newGameConfirm()).toBeNull();
+
+    app.clickNewGame();
+    app.confirmNewGame();
+    expect(dealt).toBe(1);
+    expect(app.newGameConfirm()).toBeNull();
+  });
+});
+
+describe('links', () => {
+  test('the toolbar links to the rules, support and privacy pages', async () => {
+    await loadApp(1);
+    const links = Array.from(document.querySelectorAll('.site-links a')).map((a) => a.getAttribute('href'));
+    expect(links).toEqual(['/rules', '/support', '/privacy']);
+  });
+});

@@ -87,6 +87,25 @@
                 <div id="column-six" class="column bottom-column"></div>
                 <div id="column-seven" class="column bottom-column"></div>
             </div>
+            <div id="toolbar">
+                <div class="controls">
+                    <button id="new-game" type="button">New game</button>
+                    <button id="undo" type="button" disabled>Undo</button>
+                </div>
+                <nav class="site-links" aria-label="Site">
+                    <a href="/rules">Rules</a>
+                    <a href="/support">Support</a>
+                    <a href="/privacy">Privacy</a>
+                </nav>
+            </div>
+        </div>
+        <div id="new-game-confirm" class="confirm" role="dialog" aria-modal="true" aria-labelledby="new-game-confirm-title" hidden>
+            <p id="new-game-confirm-title">Start a new game?</p>
+            <p class="confirm-detail">You&rsquo;ll lose your progress in this one.</p>
+            <div class="confirm-buttons">
+                <button id="confirm-new-game" type="button" class="primary">New game</button>
+                <button id="cancel-new-game" type="button">Keep playing</button>
+            </div>
         </div>
         <script src="./solitaire.js" type="module"></script>
     </body>

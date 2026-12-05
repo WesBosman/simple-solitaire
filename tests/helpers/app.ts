@@ -182,6 +182,31 @@ export async function loadApp(seed: number, options: StartOptions = {}) {
     unload() {
       window.dispatchEvent(new Event('beforeunload'));
     },
+    undoButton() {
+      return $('undo') as HTMLButtonElement;
+    },
+    undo() {
+      app.undoButton().click();
+    },
+    pressKey(key: string, mods: { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean } = {}) {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...mods }));
+    },
+    clickNewGame() {
+      ($('new-game') as HTMLButtonElement).click();
+    },
+    newGameConfirm() {
+      const el = $('new-game-confirm');
+      return el.hidden ? null : el;
+    },
+    confirmNewGame() {
+      ($('confirm-new-game') as HTMLButtonElement).click();
+    },
+    keepPlaying() {
+      ($('cancel-new-game') as HTMLButtonElement).click();
+    },
+    stockIsEmpty() {
+      return $('deck').querySelector('.deck-card') === null;
+    },
   };
   return app;
 }
