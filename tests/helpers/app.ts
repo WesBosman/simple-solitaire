@@ -66,6 +66,9 @@ export function setServer(opts: { total?: number; offline?: boolean }) {
 
 type StartOptions = {
   state?: unknown;
+  settings?: unknown;
+  /** Keep the settings saved by the previous game, as a reload would. */
+  keepSettings?: boolean;
   autoCompleteDelay?: number;
   now?: () => number;
   clockTickMs?: number;
@@ -78,6 +81,7 @@ export async function loadApp(seed: number, options: StartOptions = {}) {
   previousGame = null;
   for (const [target, type, fn, opts] of leakedListeners) target.removeEventListener(type, fn, opts);
   leakedListeners = [];
+  if (!options.keepSettings) localStorage.clear();
   document.body.innerHTML = bodyHtml;
 
   const beacons: { url: string; payload: any }[] = [];
@@ -203,6 +207,31 @@ export async function loadApp(seed: number, options: StartOptions = {}) {
     },
     keepPlaying() {
       ($('cancel-new-game') as HTMLButtonElement).click();
+    },
+    wasteCards() {
+      return cardEls($('flipped-deck'));
+    },
+    openSettings() {
+      ($('open-settings') as HTMLButtonElement).click();
+    },
+    settingsPanel() {
+      const el = $('settings');
+      return el.hidden ? null : el;
+    },
+    closeSettings() {
+      ($('settings-done') as HTMLButtonElement).click();
+    },
+    /** Click a choice in the Settings panel, e.g. ('drawCount', '3'). */
+    choose(setting: string, value: string) {
+      const button = document.querySelector(`button[data-setting="${setting}"][data-value="${value}"]`) as HTMLButtonElement;
+      button.click();
+    },
+    isChosen(setting: string, value: string) {
+      const button = document.querySelector(`button[data-setting="${setting}"][data-value="${value}"]`)!;
+      return button.getAttribute('aria-pressed') === 'true';
+    },
+    drawNote() {
+      return $('draw-note').textContent;
     },
     stockIsEmpty() {
       return $('deck').querySelector('.deck-card') === null;

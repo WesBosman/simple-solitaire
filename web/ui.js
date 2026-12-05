@@ -20,6 +20,7 @@ import {
 import { createGameClock, formatElapsed } from '../core/clock.js';
 import { celebrateWin } from './celebration.js';
 import { createSession } from './session.js';
+import { applySettings, createSettingsPanel, loadSettings } from './settings.js';
 
 /** @typedef {import('../core/solitaire.js').Card} Card */
 /** @typedef {import('../core/solitaire.js').GameState} GameState */
@@ -45,6 +46,7 @@ const CELEBRATION_DELAY_MS = 400;
  * @param {{
  *   random?: () => number,
  *   state?: GameState,
+ *   settings?: import('./settings.js').Settings,
  *   session?: ReturnType<typeof createSession>,
  *   now?: () => number,
  *   autoCompleteDelay?: number,
@@ -52,6 +54,7 @@ const CELEBRATION_DELAY_MS = 400;
  *   onPlayAgain?: () => void,
  * }} [options]
  *   `state` resumes a given game instead of dealing a new one.
+ *   `settings` defaults to the ones saved in this browser.
  *   `now` is the time source for the game clock (ms, like Date.now).
  *   `autoCompleteDelay` is the pause in ms between cards when auto-completing.
  *   `clockTickMs` is how often the time display refreshes.
@@ -59,7 +62,8 @@ const CELEBRATION_DELAY_MS = 400;
  */
 export function startGame({
   random = Math.random,
-  state = newGame({ random }),
+  settings = loadSettings(),
+  state = newGame({ random, drawCount: settings.drawCount }),
   session = createSession(),
   now = Date.now,
   autoCompleteDelay = AUTO_COMPLETE_DELAY_MS,
@@ -80,6 +84,7 @@ export function startGame({
   const newGameButton = $('new-game');
   const confirmEl = $('new-game-confirm');
 
+  applySettings(settings);
   for (const suit of SUITS) foundationEls[suit].style.color = suitColor[suit === 'heart' || suit === 'diamond' ? 'red' : 'black'];
 
   let finished = false;
@@ -142,8 +147,10 @@ export function startGame({
     }
     const className = `card ${card.suitColor}${card.isFlipped ? ' flipped' : ''}`;
     if (el.className !== className) el.className = className; // also drops .dragging
-    // Undo the positioning a drag gives cards; leave any slide animation running.
+    // Undo the positioning a drag or the Draw 3 fan gives cards; leave any
+    // slide animation running.
     el.style.position = el.style.top = el.style.left = '';
+    el.style.removeProperty('--fan');
     return el;
   }
 
@@ -162,8 +169,12 @@ export function startGame({
 
   function render() {
     setChildren(deckEl, [state.stock.length > 0 ? deckBack : deckEmpty]);
-    const wasteTop = state.waste[state.waste.length - 1];
-    setChildren(wasteEl, [wasteTop ? elementFor(wasteTop) : wasteEmpty]);
+    // Draw 3 shows the top three cards of the waste, fanned; Draw 1 the top one.
+    const fanned = (state.drawCount ?? 1) === 3;
+    const shown = state.waste.slice(fanned ? -3 : -1).map(elementFor);
+    shown.forEach((el, i) => el.style.setProperty('--fan', String(i)));
+    wasteEl.classList.toggle('fanned', fanned);
+    setChildren(wasteEl, shown.length > 0 ? shown : [wasteEmpty]);
     state.tableau.forEach((column, i) => setChildren(columnEls[i], column.map(elementFor)));
     for (const suit of SUITS) renderFoundation(suit, state.foundations[suit]);
     undoButton.disabled = !canUndo();
@@ -217,7 +228,8 @@ export function startGame({
   /** @returns {Source | null} where a card can be picked up from */
   function sourceOf(/** @type {string} */ cardId) {
     const loc = findCard(state, cardId);
-    if (loc?.pile === 'waste') return { pile: 'waste' };
+    // Only the top card of the waste can be played.
+    if (loc?.pile === 'waste') return state.waste.at(-1)?.id === cardId ? { pile: 'waste' } : null;
     if (loc?.pile === 'tableau') return { pile: 'tableau', column: loc.column, index: loc.index };
     return null;
   }
@@ -416,8 +428,9 @@ export function startGame({
   // Toolbar: Undo, and New game, which asks first once a game is under way.
   undoButton.addEventListener('click', undo);
   const onKeyDown = (/** @type {KeyboardEvent} */ e) => {
-    if (e.key === 'Escape' && !confirmEl.hidden) {
+    if (e.key === 'Escape' && (!confirmEl.hidden || settingsPanel.isOpen)) {
       confirmEl.hidden = true;
+      settingsPanel.close();
     } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       undo();
@@ -433,6 +446,28 @@ export function startGame({
     onPlayAgain();
   });
   $('cancel-new-game').addEventListener('click', () => (confirmEl.hidden = true));
+
+  // Settings. A new Draw 1/3 choice applies straight away if the game hasn't
+  // started, and otherwise from the next game, as in the iPhone app.
+  const isUnderWay = () => history.length > 0 || finished;
+  const settingsPanel = createSettingsPanel({
+    settings,
+    onChange(_, changed) {
+      if (changed === 'drawCount' && !isUnderWay()) {
+        state.drawCount = settings.drawCount;
+        render();
+      }
+    },
+    drawNote() {
+      if ((state.drawCount ?? 1) !== settings.drawCount) {
+        return `Your next game will draw ${settings.drawCount === 1 ? '1 card' : '3 cards'} at a time.`;
+      }
+      return settings.drawCount === 1
+        ? 'Turn over one card at a time.'
+        : 'Turn over three cards at a time; only the top one can be played.';
+    },
+  });
+  $('open-settings').addEventListener('click', () => settingsPanel.open());
 
   render();
 

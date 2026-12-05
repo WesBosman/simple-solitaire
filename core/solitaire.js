@@ -38,7 +38,10 @@
  * @property {Record<SuitName, Card[]>} foundations
  * @property {Card[][]} tableau
  * @property {number} moveCount        Moves of cards to the tableau or a foundation
+ * @property {DrawCount} [drawCount]   Cards turned over per draw; 1 if missing
  */
+
+/** @typedef {1 | 3} DrawCount */
 
 /**
  * Where a card is. `index` is its position in the column, 0 = bottom.
@@ -118,10 +121,10 @@ export function shuffle(cards, random = Math.random) {
 /**
  * Shuffle and deal a new game: columns of 1..7 cards with only the last card
  * face up, and the remaining 24 cards in the stock.
- * @param {{ random?: () => number }} [options]
+ * @param {{ random?: () => number, drawCount?: DrawCount }} [options]
  * @returns {GameState}
  */
-export function newGame({ random = Math.random } = {}) {
+export function newGame({ random = Math.random, drawCount = 1 } = {}) {
   const stock = shuffle(makeDeck(), random);
   const tableau = [];
   for (let col = 0; col < TABLEAU_COLUMNS; col++) {
@@ -139,6 +142,7 @@ export function newGame({ random = Math.random } = {}) {
     foundations: { spade: [], heart: [], club: [], diamond: [] },
     tableau,
     moveCount: 0,
+    drawCount,
   };
 }
 
@@ -271,18 +275,22 @@ export function nextFoundationMove(state) {
 // ---------------------------------------------------------------------------
 
 /**
- * Draw one card from the stock onto the waste. If the stock is empty, turn
- * the waste back over to form a new stock (in the original order).
+ * Turn cards from the stock face up onto the waste: one in Draw 1, up to
+ * three in Draw 3 (fewer when the stock runs low). If the stock is empty,
+ * turn the waste back over to form a new stock (in the original order).
+ * Only the waste's top card can be played.
  * @param {GameState} state
- * @returns {{ type: 'draw', card: Card } | { type: 'recycle' } | null}
+ * @returns {{ type: 'draw', cards: Card[] } | { type: 'recycle' } | null}
+ *   `cards` in the order drawn, so the last is the new top of the waste.
  *   null when both stock and waste are empty.
  */
 export function drawFromStock(state) {
-  const card = state.stock.pop();
-  if (card) {
-    card.isFlipped = true;
-    state.waste.push(card);
-    return { type: 'draw', card };
+  if (state.stock.length > 0) {
+    const count = Math.min(state.drawCount ?? 1, state.stock.length);
+    const cards = state.stock.splice(state.stock.length - count).reverse();
+    for (const card of cards) card.isFlipped = true;
+    state.waste.push(...cards);
+    return { type: 'draw', cards };
   }
   if (state.waste.length === 0) return null;
   state.stock = state.waste.reverse();

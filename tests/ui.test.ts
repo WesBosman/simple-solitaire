@@ -586,3 +586,119 @@ describe('links', () => {
     expect(links).toEqual(['/rules', '/support', '/privacy']);
   });
 });
+
+describe('settings', () => {
+  test('open from the toolbar and close with Done or Escape', async () => {
+    const app = await loadApp(1);
+    expect(app.settingsPanel()).toBeNull();
+    app.openSettings();
+    expect(app.settingsPanel()).not.toBeNull();
+    expect(app.isChosen('drawCount', '1')).toBe(true);
+    expect(app.isChosen('drawPile', 'left')).toBe(true);
+    expect(app.isChosen('theme', 'felt')).toBe(true);
+    expect(app.isChosen('cardBack', 'classic')).toBe(true);
+    app.closeSettings();
+    expect(app.settingsPanel()).toBeNull();
+    app.openSettings();
+    app.pressKey('Escape');
+    expect(app.settingsPanel()).toBeNull();
+  });
+
+  test('table, card back and draw pile side show on the page straight away', async () => {
+    const app = await loadApp(1);
+    app.openSettings();
+    app.choose('theme', 'midnight');
+    app.choose('cardBack', 'rays');
+    app.choose('drawPile', 'right');
+    expect(document.body.dataset).toMatchObject({ theme: 'midnight', cardBack: 'rays', drawPile: 'right' });
+    expect(app.isChosen('theme', 'midnight')).toBe(true);
+    expect(app.isChosen('theme', 'felt')).toBe(false);
+  });
+
+  test('are remembered by the browser', async () => {
+    let app = await loadApp(1);
+    app.openSettings();
+    app.choose('drawCount', '3');
+    app.choose('cardBack', 'dots');
+
+    app = await loadApp(2, { keepSettings: true });
+    expect(document.body.dataset.cardBack).toBe('dots');
+    app.openSettings();
+    expect(app.isChosen('drawCount', '3')).toBe(true);
+    app.clickDeck();
+    expect(app.wasteCards()).toHaveLength(3);
+  });
+
+  test('a damaged save falls back to the defaults', async () => {
+    localStorage.setItem('settings', '{"theme":"neon","drawCount":7');
+    const { loadSettings } = await import('../web/settings.js');
+    expect(loadSettings()).toEqual({ drawCount: 1, drawPile: 'left', theme: 'felt', cardBack: 'classic' });
+    localStorage.setItem('settings', JSON.stringify({ theme: 'neon', cardBack: 'lattice' }));
+    expect(loadSettings()).toMatchObject({ theme: 'felt', cardBack: 'lattice' });
+  });
+});
+
+describe('draw 3', () => {
+  const draw3 = { drawCount: 3, drawPile: 'left', theme: 'felt', cardBack: 'classic' };
+
+  test('turns over three cards at a time, fanned, and goes through the stock in 8 draws', async () => {
+    const app = await loadApp(3, { settings: draw3 });
+    const seen = new Set<string>();
+    for (let i = 0; i < 8; i++) {
+      app.clickDeck();
+      const shown = app.wasteCards();
+      expect(shown).toHaveLength(3);
+      expect(shown.map((el) => el.style.getPropertyValue('--fan'))).toEqual(['0', '1', '2']);
+      shown.forEach((el) => seen.add(el.id));
+    }
+    expect(seen.size).toBe(24);
+    expect(app.stockIsEmpty()).toBe(true);
+    app.clickDeck(); // turn the waste back over
+    expect(app.wasteCards()).toHaveLength(0);
+  });
+
+  test('only the top card of the fan can be played', async () => {
+    // A deal whose first draw puts an ace under the top card.
+    let app: App | undefined;
+    for (let seed = 1; !app; seed++) {
+      const candidate = await loadApp(seed, { settings: { ...draw3 } });
+      candidate.clickDeck();
+      if (parseCardId(candidate.wasteCards()[1].id).rank === 0) app = candidate;
+    }
+    const [, ace, top] = app.wasteCards();
+    app.doubleClick(ace);
+    expect(app.foundationTop(parseCardId(ace.id).suitName)).toBeNull();
+    app.drag(ace, app.columnEl(0));
+    expect(app.wasteCards().map((el) => el.id)).toContain(ace.id);
+    expect(app.wasteCards().at(-1)!.id).toBe(top.id);
+  });
+
+  test('undo puts all three cards back', async () => {
+    const app = await loadApp(3, { settings: draw3 });
+    app.clickDeck();
+    app.clickDeck();
+    const afterOne = app.wasteCards().map((el) => el.id);
+    app.clickDeck();
+    app.undo();
+    expect(app.wasteCards().map((el) => el.id)).toEqual(afterOne);
+  });
+
+  test('choosing it before the first move changes this game; after, the next one', async () => {
+    let app = await loadApp(3);
+    app.openSettings();
+    app.choose('drawCount', '3');
+    expect(app.drawNote()).toBe('Turn over three cards at a time; only the top one can be played.');
+    app.closeSettings();
+    app.clickDeck();
+    expect(app.wasteCards()).toHaveLength(3);
+
+    app = await loadApp(3);
+    app.clickDeck(); // the game is under way
+    app.openSettings();
+    app.choose('drawCount', '3');
+    expect(app.drawNote()).toBe('Your next game will draw 3 cards at a time.');
+    app.closeSettings();
+    app.clickDeck();
+    expect(app.wasteCards()).toHaveLength(1);
+  });
+});

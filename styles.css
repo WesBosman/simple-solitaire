@@ -274,17 +274,9 @@ body {
 .black {
     color: var(--suit-black-color);
 }
-.card:not(.flipped) {
-    background: 
-    repeating-linear-gradient(45deg, #dc2626 0px, #dc2626 10px, #991b1b 10px, #991b1b 20px),
-    repeating-linear-gradient(-45deg, #dc2626 0px, #dc2626 10px, #991b1b 10px, #991b1b 20px);
-    color: transparent;
-    cursor: default;
-}
-.deck-card:not(.flipped) {
-    background: 
-    repeating-linear-gradient(45deg, #dc2626 0px, #dc2626 10px, #991b1b 10px, #991b1b 20px),
-    repeating-linear-gradient(-45deg, #dc2626 0px, #dc2626 10px, #991b1b 10px, #991b1b 20px);
+.card:not(.flipped), .deck-card:not(.flipped), .back-swatch {
+    background: var(--back);
+    box-shadow: var(--back-frame);
     color: transparent;
     cursor: default;
 }
@@ -495,5 +487,225 @@ body {
     }
     .site-links a {
         font-size: 0.85rem;
+    }
+}
+
+/*
+ * Card backs, the same five designs as the iPhone app. The page's body
+ * carries the player's choice; each swatch in Settings carries its own.
+ */
+:root, [data-card-back="classic"] {
+    --back:
+        repeating-linear-gradient(45deg, #dc2626 0px, #dc2626 10px, #991b1b 10px, #991b1b 20px),
+        repeating-linear-gradient(-45deg, #dc2626 0px, #dc2626 10px, #991b1b 10px, #991b1b 20px);
+    --back-frame: none;
+}
+[data-card-back="lattice"] {
+    --back:
+        repeating-linear-gradient(45deg, transparent 0 7px, rgba(216, 180, 96, 0.85) 7px 8px),
+        repeating-linear-gradient(-45deg, transparent 0 7px, rgba(216, 180, 96, 0.85) 7px 8px),
+        #1D2B4F;
+    --back-frame: inset 0 0 0 3px #1D2B4F, inset 0 0 0 4px #D8B460, inset 0 0 0 6px #1D2B4F;
+}
+[data-card-back="dots"] {
+    --back:
+        radial-gradient(circle, #F1E6C8 0 2px, transparent 2.5px) 0 0 / 10px 9px,
+        radial-gradient(circle, #F1E6C8 0 2px, transparent 2.5px) 5px 4.5px / 10px 9px,
+        #1F5A3E;
+    --back-frame: inset 0 0 0 3px #1F5A3E, inset 0 0 0 4px #F1E6C8, inset 0 0 0 6px #1F5A3E;
+}
+[data-card-back="rays"] {
+    --back:
+        radial-gradient(circle closest-side, #E8C990 0 22%, transparent 24%),
+        repeating-conic-gradient(#8F2A3F 0deg 7.5deg, #6E1F30 7.5deg 15deg),
+        #6E1F30;
+    --back-frame: inset 0 0 0 3px #6E1F30, inset 0 0 0 4px #E8C990, inset 0 0 0 6px #6E1F30;
+}
+[data-card-back="monogram"] {
+    --back:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ctext x='20' y='31' font-size='34' text-anchor='middle' fill='%23EDE3CC' font-family='Georgia,serif'%3E%E2%99%A0%3C/text%3E%3C/svg%3E") center / 50% no-repeat,
+        #2A2D33;
+    --back-frame: inset 0 0 0 4px #2A2D33, inset 0 0 0 5px #EDE3CC, inset 0 0 0 7px #2A2D33, inset 0 0 0 8px rgba(237, 227, 204, 0.5);
+}
+
+/* Tables: Classic Green (the default) and Midnight */
+:root, [data-theme="felt"] {
+    --panel-color: #143a26;
+    --slot-red: var(--suit-red-color);
+    --slot-black: var(--suit-black-color);
+}
+[data-theme="midnight"] {
+    --board-color: #1B2840;
+    --panel-color: #0f1726;
+    --slot-red: #CF3434;
+    --slot-black: rgba(233, 237, 245, 0.6);
+}
+body[data-theme="midnight"] {
+    background-color: var(--board-color);
+}
+.border-red {
+    border-color: var(--slot-red);
+}
+.border-black {
+    border-color: var(--slot-black);
+}
+/* The suit symbol in an empty foundation. ui.js colours it inline. */
+body[data-theme="midnight"] .border-black {
+    color: var(--slot-black) !important;
+}
+.confirm, .win-banner {
+    background: var(--panel-color);
+}
+/* While Settings or a question is open, dim the board and keep it still. */
+.panel, .confirm {
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45), 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+body:has(.panel:not([hidden]), .confirm:not([hidden])) #game {
+    pointer-events: none;
+}
+
+/* Draw pile on the right: mirror the top row. */
+body[data-draw-pile="right"] #deck { grid-column: 7; grid-row: 1; }
+body[data-draw-pile="right"] #flipped-deck { grid-column: 6; grid-row: 1; }
+body[data-draw-pile="right"] #top-row-spacer { grid-column: 5; grid-row: 1; }
+body[data-draw-pile="right"] #completed-stacks { grid-column: 1 / 5; grid-row: 1; }
+
+/*
+ * Draw 3: the waste shows its top three cards fanned toward the gap beside
+ * it. ui.js sets --fan to 0, 1 or 2 on each.
+ */
+#flipped-deck.fanned .card {
+    position: absolute;
+    left: calc(50% - var(--card-width) / 2 + var(--fan, 0) * var(--fan-step));
+}
+:root {
+    --fan-step: calc(var(--card-width) * 0.3);
+}
+body[data-draw-pile="right"] {
+    --fan-step: calc(var(--card-width) * -0.3);
+}
+
+/* Settings panel */
+.panel {
+    position: fixed;
+    z-index: 1000;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(30rem, calc(100vw - 2rem));
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 1.25rem 1.5rem 1.5rem;
+    border-radius: 14px;
+    background: var(--panel-color);
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    color: white;
+    font-family: 'Crimson Text', 'Georgia', serif;
+    font-size: 1.1rem;
+}
+.panel[hidden] {
+    display: none;
+}
+.panel h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1.75rem;
+    text-align: center;
+}
+.panel h3 {
+    margin: 1rem 0 0.4rem;
+    font-size: 0.85rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.7);
+}
+.panel button {
+    font: inherit;
+    color: white;
+    cursor: pointer;
+}
+.segmented {
+    display: flex;
+    padding: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+}
+.segmented button {
+    flex: 1;
+    padding: 0.35rem 0.75rem;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    font-weight: 700;
+}
+.segmented button[aria-pressed="true"] {
+    background: #facc15;
+    color: #1E5C3A;
+}
+.note {
+    margin: 0.4rem 0 0;
+    font-size: 0.95rem;
+    color: rgba(255, 255, 255, 0.75);
+}
+.swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+.swatch {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.4rem;
+    border: 2px solid transparent;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    font-size: 0.9rem !important;
+}
+.swatch[aria-pressed="true"] {
+    border-color: #facc15;
+}
+.back-swatch {
+    display: block;
+    width: 2.6rem;
+    height: 3.9rem;
+    border: 1px solid black;
+    border-radius: 4px;
+}
+.table-swatch {
+    display: block;
+    width: 5.5rem;
+    height: 3.2rem;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+}
+.table-swatch[data-theme="felt"] { background: #1E5C3A; }
+.table-swatch[data-theme="midnight"] { background: #1B2840; }
+#settings-done {
+    display: block;
+    margin: 1.25rem auto 0;
+    padding: 0.4rem 2rem;
+    border: none;
+    border-radius: 999px;
+    background: #facc15;
+    color: #1E5C3A;
+    font-weight: 700;
+}
+@media (max-width: 768px) {
+    .panel {
+        padding: 1rem 1rem 1.25rem;
+    }
+    .swatches {
+        gap: 0.35rem;
+    }
+    .swatch {
+        padding: 0.3rem 0.2rem;
+        flex: 1;
+        font-size: 0.8rem !important;
+    }
+    .back-swatch {
+        width: 2.2rem;
+        height: 3.3rem;
     }
 }

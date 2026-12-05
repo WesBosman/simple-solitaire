@@ -126,7 +126,7 @@ describe('drawFromStock', () => {
   test('moves the top stock card face up onto the waste', () => {
     const s = emptyState();
     s.stock = [c('A♠', true), c('2♠', true)];
-    expect(drawFromStock(s)).toEqual({ type: 'draw', card: c('2♠') });
+    expect(drawFromStock(s)).toEqual({ type: 'draw', cards: [c('2♠')] });
     expect(s.waste.map((x) => x.displayString)).toEqual(['2♠']);
     expect(s.waste[0].isFlipped).toBe(true);
   });
@@ -134,13 +134,48 @@ describe('drawFromStock', () => {
   test('recycles the waste into the stock in the original order once empty', () => {
     const s = newGame({ random: mulberry32(3) });
     const order: string[] = [];
-    for (let i = 0; i < 24; i++) order.push((drawFromStock(s) as any).card.id);
+    for (let i = 0; i < 24; i++) order.push((drawFromStock(s) as any).cards[0].id);
     expect(drawFromStock(s)).toEqual({ type: 'recycle' });
     expect(s.waste).toEqual([]);
     expect(s.stock.every((x) => !x.isFlipped)).toBe(true);
     const again: string[] = [];
-    for (let i = 0; i < 24; i++) again.push((drawFromStock(s) as any).card.id);
+    for (let i = 0; i < 24; i++) again.push((drawFromStock(s) as any).cards[0].id);
     expect(again).toEqual(order);
+  });
+
+  test('draw 3 turns over three cards, the last on top', () => {
+    const s = emptyState();
+    s.drawCount = 3;
+    s.stock = ['A♠', '2♠', '3♠', '4♠', '5♠'].map((l) => c(l, true));
+    expect(drawFromStock(s)).toEqual({ type: 'draw', cards: [c('5♠'), c('4♠'), c('3♠')] });
+    expect(s.waste.map((x) => x.displayString)).toEqual(['5♠', '4♠', '3♠']);
+    expect(s.waste.every((x) => x.isFlipped)).toBe(true);
+    // Only two left: both come over.
+    expect(drawFromStock(s)).toEqual({ type: 'draw', cards: [c('2♠'), c('A♠')] });
+    expect(s.stock).toEqual([]);
+  });
+
+  test('draw 3 goes through the whole stock in the same order every pass', () => {
+    const s = newGame({ random: mulberry32(3), drawCount: 3 });
+    expect(s.drawCount).toBe(3);
+    const pass = () => {
+      const tops: string[] = [];
+      let r;
+      while ((r = drawFromStock(s)) && r.type === 'draw') tops.push(s.waste.at(-1)!.id);
+      return tops;
+    };
+    const first = pass();
+    expect(first).toHaveLength(8); // 24 cards, 3 at a time
+    expect(s.waste).toEqual([]); // the 9th draw recycled
+    expect(pass()).toEqual(first);
+  });
+
+  test('a game dealt without a draw count is draw 1', () => {
+    expect(newGame({ random: mulberry32(3) }).drawCount).toBe(1);
+    const s = emptyState();
+    s.stock = [c('A♠', true), c('2♠', true)];
+    drawFromStock(s);
+    expect(s.waste).toHaveLength(1);
   });
 
   test('returns null when both stock and waste are empty', () => {
