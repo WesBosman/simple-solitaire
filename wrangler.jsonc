@@ -5,6 +5,10 @@
   "compatibility_date": "2026-11-04",
   "observability": { "enabled": true },
   "workers_dev": true,
+  "routes": [
+    { "pattern": "simplesolitaire.app", "custom_domain": true },
+    { "pattern": "www.simplesolitaire.app", "custom_domain": true }
+  ],
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
