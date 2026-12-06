@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "simple-solitaire",
+  "main": "server/worker.ts",
+  "compatibility_date": "2026-11-04",
+  "observability": { "enabled": true },
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "simplesolitaire.app", "custom_domain": true },
+    { "pattern": "www.simplesolitaire.app", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+    // Only the stats API runs code; every other request is a static file.
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "simple-solitaire",
+      "database_id": "cfabbb8c-7e21-4db3-818e-d01b4913db64",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

@@ -16,7 +16,21 @@ This was a project I did in a weekend. It uses the browsers drag and drop api to
 - `web/ui.js` renders engine state into the page and turns clicks, taps and drags into engine moves.
 - `core/clock.js` is a pausable game clock (pure; driven by any time source).
 - `web/session.js` records games with the API and fetches the all-time stats shown in the header.
-- `server/` is the Bun + Hono server and SQLite stats API.
+- `server/app.ts` is the stats API (Hono + Drizzle). It runs in two places:
+  - `server/index.ts`: local development with Bun and a SQLite file in `data/`.
+  - `server/worker.ts`: production on Cloudflare Workers, with a D1 database.
+
+## Running and deploying
+
+```sh
+bun run dev          # local server on http://localhost:3000 (Bun + SQLite)
+bun run dev:worker   # the production Worker locally, with a local D1 database
+bun run deploy       # publish to Cloudflare (simplesolitaire.app)
+bun run db:migrate   # apply new files in migrations/ to the live D1 database
+```
+
+The site is a Cloudflare Worker with static assets. Only `/api/*` runs code; every other
+path is a static file. `.assetsignore` keeps the server code, tests and data from being published.
 
 ## Tests
 

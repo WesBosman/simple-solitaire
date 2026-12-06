@@ -1,0 +1,15 @@
+# Only the game's static files are published; Wrangler reads this file.
+.*
+node_modules
+server
+tests
+data
+drizzle
+migrations
+scripts
+bun.lockb
+package.json
+drizzle.config.ts
+wrangler.jsonc
+README.md
+screenshot.png

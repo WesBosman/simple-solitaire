@@ -4,7 +4,10 @@
     "start": "bun run server/index.ts",
     "test": "bun test",
     "db:generate": "bun ./node_modules/drizzle-kit/bin.cjs generate",
-    "db:studio": "bun ./node_modules/drizzle-kit/bin.cjs studio"
+    "db:studio": "bun ./node_modules/drizzle-kit/bin.cjs studio",
+    "dev:worker": "npx wrangler dev",
+    "deploy": "npx wrangler deploy",
+    "db:migrate": "npx wrangler d1 migrations apply simple-solitaire --remote"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.2",
