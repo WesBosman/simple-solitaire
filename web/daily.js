@@ -15,7 +15,7 @@ import { readJSON, writeJSON } from './storage.js';
  * @property {number} moves       moves in the solver's win: a par to beat
  */
 
-/** @typedef {{ won: boolean, elapsedMs?: number, moves?: number }} DailyResult */
+/** @typedef {{ won: boolean, elapsedMs?: number, moves?: number, tries?: number }} DailyResult */
 
 const RESULTS_KEY = 'dailyResults';
 
@@ -61,12 +61,12 @@ export function recordDailyPlayed(/** @type {string} */ date) {
  * The player won this date's deal. Only the first win counts; playing it
  * again afterwards doesn't change the result.
  * @param {string} date
- * @param {{ elapsedMs: number, moves: number }} result
+ * @param {{ elapsedMs: number, moves: number, tries?: number }} result
  */
-export function recordDailyWin(date, { elapsedMs, moves }) {
+export function recordDailyWin(date, { elapsedMs, moves, tries = 1 }) {
   const results = loadDailyResults();
   if (results[date]?.won) return;
-  results[date] = { won: true, elapsedMs, moves };
+  results[date] = { won: true, elapsedMs, moves, tries };
   writeJSON(RESULTS_KEY, results);
 }
 

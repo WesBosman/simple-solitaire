@@ -203,6 +203,82 @@ describe('playing the Daily Deal', () => {
   });
 });
 
+describe('restarting the Daily Deal', () => {
+  const board = (app: any) => [0, 1, 2, 3, 4, 5, 6].map((i) => app.column(i).map((el: Element) => `${el.id}${app.isFaceUp(el) ? '+' : '-'}`));
+
+  test('deals the same cards again, moves from zero, clock still running, as try 2', async () => {
+    let t = 0;
+    let app = await loadApp(1, { daily: daily(), now: () => t, clockTickMs: 5 });
+    const fresh = board(app);
+    expect(app.restartButton().disabled).toBe(true); // nothing to restart yet
+    app.clickDeck();
+    app.clickDeck();
+    t = 30_000;
+    expect(app.restartButton().disabled).toBe(false);
+
+    app.restartButton().click();
+    expect(document.getElementById('new-game-confirm-title')!.textContent).toBe("Start today's deal again?");
+    app.keepPlaying();
+    expect(app.wasteCards()).toHaveLength(1); // cancelled: nothing changed
+
+    app.restartButton().click();
+    app.confirmNewGame();
+    expect(app.newGameConfirm()).toBeNull();
+    expect(board(app)).toEqual(fresh);
+    expect(app.wasteTop()).toBeNull();
+    expect(app.undoButton().disabled).toBe(true);
+    expect(app.restartButton().disabled).toBe(true);
+    expect(app.dailyInfo()).toContain('Try 2');
+    await sleep(20);
+    expect(app.gameTime()).toBe('0:30');
+
+    // A reload carries on with try 2 and the time so far, before any move.
+    t = 40_000;
+    app.unload();
+    app = await loadApp(1, { keepStorage: true, daily: daily(), now: () => 0, clockTickMs: 5 });
+    expect(app.dailyInfo()).toContain('Try 2');
+    expect(board(app)).toEqual(fresh);
+    await sleep(20);
+    expect(app.gameTime()).toBe('0:40');
+  });
+
+  test('a win after restarting says which try it was', async () => {
+    const card = (label: string, faceUp = true) => ({ ...makeDeck().find((x) => x.displayString === label)!, isFlipped: faceUp });
+    const run = (labels: string) => labels.split(' ').map((l) => card(l));
+    const almostDone = {
+      stock: [], waste: [], foundations: { spade: [], heart: [], club: [], diamond: [] },
+      tableau: [
+        run('K♠ Q♥ J♠ 10♥ 9♠ 8♥ 7♠ 6♥ 5♠ 4♥ 3♠ 2♥ A♠'),
+        run('K♥ Q♠ J♥ 10♠ 9♥ 8♠ 7♥ 6♠ 5♥ 4♠ 3♥ 2♠ A♥'),
+        run('K♣ Q♦ J♣ 10♦ 9♣ 8♦ 7♣ 6♦ 5♣ 4♦ 3♣ 2♦ A♣'),
+        [...run('K♦ Q♣ J♦ 10♣ 9♦ 8♣ 7♦ 6♣ 5♦ 4♣ 3♦ 2♣'), card('A♦', false)],
+        [], [], [],
+      ],
+      moveCount: 30, drawCount: 1,
+    };
+    localStorage.clear();
+    localStorage.setItem('savedDaily', JSON.stringify({
+      tag: firstDeal.date, state: almostDone, history: [almostDone], elapsedMs: 60_000, gameId: 7, tries: 3,
+    }));
+    const app = await loadApp(1, { keepStorage: true, daily: daily(), autoCompleteDelay: 1, now: () => 0 });
+    app.click(app.topOfColumn(3));
+    for (let waited = 0; !app.winBanner() && waited < 3000; waited += 20) await sleep(20);
+    expect(app.winBanner()!.querySelector('.win-summary')!.textContent).toBe('Daily Deal #1 \u00b7 Solved on try 3 \u00b7 1:00 \u00b7 82 moves');
+    expect(app.restartButton().disabled).toBe(true);
+    const { loadDailyResults } = await import('../web/daily.js');
+    expect(loadDailyResults()[firstDeal.date]).toEqual({ won: true, elapsedMs: 60_000, moves: 82, tries: 3 });
+  });
+
+  test('your own game has New game, not Restart', async () => {
+    const app = await loadApp(1);
+    expect(app.newGameShown()).toBe(true);
+    expect(document.body.dataset.mode).toBe('game');
+    app.clickDeck();
+    app.clickNewGame();
+    expect(document.getElementById('new-game-confirm-title')!.textContent).toBe('Start a new game?');
+  });
+});
+
 describe('Daily statistics', () => {
   test('a streak is days in a row won, and today not being won yet does not break it', async () => {
     const { dailyRecord } = await import('../web/daily.js');

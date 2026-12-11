@@ -262,6 +262,9 @@ export async function loadApp(seed: number, options: StartOptions = {}) {
       const el = $('daily-info');
       return el.hidden ? null : el.textContent;
     },
+    restartButton() {
+      return $('restart') as HTMLButtonElement;
+    },
     newGameShown() {
       return document.body.dataset.mode !== 'daily';
     },

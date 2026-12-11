@@ -15,6 +15,7 @@ export const SAVED_UNDO_STEPS = 200;
  * @property {import('../core/solitaire.js').GameState[]} history  for Undo, oldest first
  * @property {number} elapsedMs
  * @property {number | null} gameId  the server's id for the game
+ * @property {number} [tries]  Daily only: which attempt at the day's deal
  */
 
 /** @typedef {{ load(): SavedGame | null, save(game: SavedGame): void, clear(): void }} GameStore */
@@ -46,6 +47,7 @@ export function gameStore(key, tag) {
         history: saved.history,
         elapsedMs: Number.isFinite(saved.elapsedMs) ? saved.elapsedMs : 0,
         gameId: Number.isInteger(saved.gameId) ? saved.gameId : null,
+        tries: Number.isInteger(saved.tries) && saved.tries > 0 ? saved.tries : 1,
       };
     },
     save(game) {

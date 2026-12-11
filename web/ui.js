@@ -86,6 +86,8 @@ export function startGame({
 } = {}) {
   const store = daily ? savedDailyGame(daily.date) : savedGame;
   const resumed = state && !daily ? null : store.load();
+  /** Daily only: which attempt at today's deal this is. Restart starts the next. */
+  let tries = resumed?.tries ?? 1;
   state =
     resumed?.state ??
     (daily ? dealDeck(daily.deck, 1) : state) ??
@@ -107,6 +109,7 @@ export function startGame({
   const confirmEl = $('new-game-confirm');
   const dailyButton = $('daily');
   const dailyInfo = $('daily-info');
+  const restartButton = /** @type {HTMLButtonElement} */ ($('restart'));
 
   applySettings(settings);
   document.body.dataset.mode = daily ? 'daily' : 'game';
@@ -119,6 +122,7 @@ export function startGame({
     }
     const won = dailyWin(daily.date);
     const parts = [`Daily Deal #${daily.number}`, difficultyLabel(daily.difficulty), `Par ${daily.moves} moves`];
+    if (tries > 1) parts.push(`Try ${tries}`);
     if (won) parts.push(`Solved in ${formatElapsed(won.elapsedMs ?? 0)}`);
     dailyInfo.textContent = parts.join(' \u00b7 ');
     dailyInfo.hidden = false;
@@ -233,6 +237,7 @@ export function startGame({
     state.tableau.forEach((column, i) => setChildren(columnEls[i], column.map(elementFor)));
     for (const suit of SUITS) renderFoundation(suit, state.foundations[suit]);
     undoButton.disabled = !canUndo();
+    restartButton.disabled = history.length === 0 || finished || autoCompleting;
   }
 
   /** Re-render, sliding the given card from where it was drawn before. */
@@ -265,8 +270,9 @@ export function startGame({
    * no moves yet, or a finished one, isn't kept.
    */
   function persist() {
-    if (history.length === 0 || finished) store.clear();
-    else store.save({ state, history, elapsedMs: clock.elapsedMs, gameId: session.id ?? null });
+    // A restarted Daily is kept even before its first move: its time and tries carry on.
+    if (finished || (history.length === 0 && tries === 1)) store.clear();
+    else store.save({ state, history, elapsedMs: clock.elapsedMs, gameId: session.id ?? null, tries });
   }
 
   /** Leave this game for a new one; one under way counts as a loss. */
@@ -298,6 +304,20 @@ export function startGame({
       persist();
     }
     return moved;
+  }
+
+  /**
+   * Daily only: deal today's cards again for another try. Moves start from
+   * zero against par; the clock keeps running, so the time is the day's total.
+   */
+  function restartDaily() {
+    if (!daily || finished || autoCompleting) return;
+    Object.assign(state, dealDeck(daily.deck, 1));
+    history.length = 0;
+    tries++;
+    render();
+    persist();
+    showDailyInfo();
   }
 
   function undo() {
@@ -336,7 +356,7 @@ export function startGame({
       session.end(true, state.moveCount);
       const result = { won: true, elapsedMs: clock.elapsedMs, moves: state.moveCount };
       if (daily) {
-        recordDailyWin(daily.date, result);
+        recordDailyWin(daily.date, { ...result, tries });
         showDailyInfo();
       } else {
         recordResult(drawCount(), result);
@@ -346,8 +366,9 @@ export function startGame({
     } else if (canAutoComplete(state) && !autoCompleting) {
       autoComplete();
     }
-    // Undo is off once the game is won or finishing itself.
+    // Undo and Restart are off once the game is won or finishing itself.
     undoButton.disabled = !canUndo();
+    restartButton.disabled = history.length === 0 || finished || autoCompleting;
   }
 
   function celebrate() {
@@ -360,6 +381,7 @@ export function startGame({
       showFoundation: renderFoundation,
       summary: [
         ...(daily ? [`Daily Deal #${daily.number}`] : []),
+        ...(daily && tries > 1 ? [`Solved on try ${tries}`] : []),
         formatElapsed(clock.elapsedMs),
         `${state.moveCount} moves`,
       ].join(' \u00b7 '),
@@ -540,9 +562,20 @@ export function startGame({
     if (history.length > 0 && !finished) confirmEl.hidden = false;
     else dealNewGame();
   });
+  // In the Daily the same question asks about starting today's deal again.
+  if (daily) {
+    $('new-game-confirm-title').textContent = "Start today's deal again?";
+    /** @type {HTMLElement} */ (confirmEl.querySelector('.confirm-detail')).textContent =
+      'Same cards from the start. Your moves start again from zero; the clock keeps running.';
+    $('confirm-new-game').textContent = 'Restart';
+  }
+  restartButton.addEventListener('click', () => {
+    if (!restartButton.disabled) confirmEl.hidden = false;
+  });
   $('confirm-new-game').addEventListener('click', () => {
     confirmEl.hidden = true;
-    dealNewGame();
+    if (daily) restartDaily();
+    else dealNewGame();
   });
   $('cancel-new-game').addEventListener('click', () => (confirmEl.hidden = true));
 

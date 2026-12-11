@@ -438,7 +438,9 @@ body[data-mode="daily"] #toolbar #daily {
     color: #fde047;
     box-shadow: inset 0 0 0 2px #facc15;
 }
-body[data-mode="daily"] #new-game {
+/* The Daily swaps New game for Restart (the same deal again). */
+body[data-mode="daily"] #new-game,
+body:not([data-mode="daily"]) #restart {
     display: none;
 }
 #daily-info {
