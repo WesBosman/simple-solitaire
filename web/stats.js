@@ -6,6 +6,7 @@
  * come back.
  */
 import { formatElapsed } from '../core/clock.js';
+import { dailyRecord, loadDailyResults, localDateKey } from './daily.js';
 import { readJSON, writeJSON } from './storage.js';
 
 const KEY = 'stats';
@@ -82,21 +83,26 @@ export function statLines(r) {
   ];
 }
 
+/** @typedef {1 | 3 | 'daily'} StatsMode */
+
 /**
- * Wire up the Statistics panel in index.html.
- * @param {{ drawCount: () => 1 | 3 }} options  which mode to show first
+ * Wire up the Statistics panel in index.html: Draw 1, Draw 3 and Daily Deals.
+ * @param {{ initialMode: () => StatsMode }} options  which tab to show first
  */
-export function createStatsPanel({ drawCount }) {
+export function createStatsPanel({ initialMode }) {
   const panel = /** @type {HTMLElement} */ (document.getElementById('stats'));
   const grid = /** @type {HTMLElement} */ (document.getElementById('stats-grid'));
   const buttons = /** @type {HTMLButtonElement[]} */ (Array.from(panel.querySelectorAll('button[data-stats-mode]')));
-  /** @type {1 | 3} */
+  /** @type {StatsMode} */
   let mode = 1;
+  const modeOf = (/** @type {HTMLButtonElement} */ b) =>
+    /** @type {StatsMode} */ (b.dataset.statsMode === 'daily' ? 'daily' : Number(b.dataset.statsMode));
 
   function show() {
-    for (const b of buttons) b.setAttribute('aria-pressed', String(Number(b.dataset.statsMode) === mode));
+    for (const b of buttons) b.setAttribute('aria-pressed', String(modeOf(b) === mode));
+    const record = mode === 'daily' ? dailyRecord(loadDailyResults(), localDateKey()) : loadStats()[mode];
     grid.replaceChildren(
-      ...statLines(loadStats()[mode]).map(([label, value]) => {
+      ...statLines(record).map(([label, value]) => {
         const tile = document.createElement('div');
         tile.className = 'stat-tile';
         const v = document.createElement('span');
@@ -113,7 +119,7 @@ export function createStatsPanel({ drawCount }) {
 
   for (const b of buttons) {
     b.addEventListener('click', () => {
-      mode = /** @type {1 | 3} */ (Number(b.dataset.statsMode));
+      mode = modeOf(b);
       show();
     });
   }
@@ -122,7 +128,7 @@ export function createStatsPanel({ drawCount }) {
 
   return {
     open() {
-      mode = drawCount();
+      mode = initialMode();
       show();
       panel.hidden = false;
     },

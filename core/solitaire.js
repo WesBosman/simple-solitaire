@@ -125,7 +125,44 @@ export function shuffle(cards, random = Math.random) {
  * @returns {GameState}
  */
 export function newGame({ random = Math.random, drawCount = 1 } = {}) {
-  const stock = shuffle(makeDeck(), random);
+  return dealFrom(shuffle(makeDeck(), random), drawCount);
+}
+
+const RANK_CODES = 'A23456789TJQK';
+const SUIT_CODES = 'SHCD'; // spade, heart, club, diamond: the suitNumber order
+
+/**
+ * Deal a given deck, such as a Daily Deal. `deck` is 52 two-character codes,
+ * rank then suit (`AS`, `TH`, `KD`), in the order the cards come off the pack:
+ * 28 dealt column by column (1 to the first column, 2 to the second, ...), then
+ * the stock in draw order. See the simple-solitaire-solver repo.
+ * @param {string} deck
+ * @param {DrawCount} [drawCount]
+ * @returns {GameState}
+ */
+export function dealDeck(deck, drawCount = 1) {
+  const all = makeDeck();
+  const cards = [];
+  for (let i = 0; i < deck.length; i += 2) {
+    const rank = RANK_CODES.indexOf(deck[i]);
+    const suit = SUIT_CODES.indexOf(deck[i + 1]);
+    const card = rank === -1 || suit === -1 ? undefined : all[suit * 13 + rank];
+    if (!card) throw new Error(`Not a card: "${deck.slice(i, i + 2)}"`);
+    cards.push(card);
+  }
+  if (cards.length !== 52 || new Set(cards).size !== 52) throw new Error('A deck needs each of the 52 cards once');
+  // Dealing takes cards off the end, so reverse the deck.
+  return dealFrom(cards.reverse(), drawCount);
+}
+
+/**
+ * Deal columns of 1..7 cards off the end of `stock`, only the last card of
+ * each face up; what's left stays as the stock.
+ * @param {Card[]} stock
+ * @param {DrawCount} drawCount
+ * @returns {GameState}
+ */
+function dealFrom(stock, drawCount) {
   const tableau = [];
   for (let col = 0; col < TABLEAU_COLUMNS; col++) {
     const column = [];

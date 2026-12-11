@@ -88,7 +88,9 @@
                 <div id="column-seven" class="column bottom-column"></div>
             </div>
             <div id="toolbar">
+                <p id="daily-info" hidden></p>
                 <div class="controls">
+                    <button id="daily" type="button" aria-label="Play today's Daily Deal">Daily</button>
                     <button id="new-game" type="button">New game</button>
                     <button id="undo" type="button" disabled>Undo</button>
                     <button id="open-stats" type="button">Stats</button>
@@ -114,9 +116,10 @@
             <div class="segmented">
                 <button type="button" data-stats-mode="1">Draw 1</button>
                 <button type="button" data-stats-mode="3">Draw 3</button>
+                <button type="button" data-stats-mode="daily">Daily</button>
             </div>
             <div id="stats-grid" class="stats-grid"></div>
-            <p class="note">Kept in this browser. A game counts once you make a move; starting a new game before winning counts as a loss.</p>
+            <p class="note">Kept in this browser. A game counts once you make a move; starting a new game before winning counts as a loss. A Daily Deal counts once you make a move, and a streak is days in a row won.</p>
             <button id="stats-done" type="button" class="primary panel-done">Done</button>
         </div>
         <div id="settings" class="panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>

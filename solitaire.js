@@ -1,3 +1,5 @@
-import { startGame } from './web/ui.js';
+import { startDailyGame, startGame } from './web/ui.js';
 
-startGame();
+// /?daily plays today's Daily Deal; anything else is the player's own game.
+if (new URLSearchParams(location.search).has('daily')) startDailyGame();
+else startGame();

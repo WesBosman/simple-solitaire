@@ -1,10 +1,11 @@
 /**
  * The game in progress, kept in localStorage so a reload or a closed tab
- * picks up where the player left off, as the iPhone app does.
+ * picks up where the player left off, as the iPhone app does. The player's
+ * own game and the Daily Deal are saved separately, so playing one never
+ * loses the other.
  */
 import { readJSON, writeJSON } from './storage.js';
 
-const KEY = 'savedGame';
 /** Undo steps kept in a save; older ones are dropped to stay well under the quota. */
 export const SAVED_UNDO_STEPS = 200;
 
@@ -16,33 +17,48 @@ export const SAVED_UNDO_STEPS = 200;
  * @property {number | null} gameId  the server's id for the game
  */
 
-/** @returns {SavedGame | null} */
-export function loadSavedGame() {
-  const saved = /** @type {any} */ (readJSON(KEY));
-  const valid =
-    saved &&
-    typeof saved === 'object' &&
-    saved.state &&
-    Array.isArray(saved.state.tableau) &&
-    saved.state.tableau.length === 7 &&
-    Array.isArray(saved.state.stock) &&
-    Array.isArray(saved.state.waste) &&
-    saved.state.foundations &&
-    Array.isArray(saved.history);
-  if (!valid) return null;
+/** @typedef {{ load(): SavedGame | null, save(game: SavedGame): void, clear(): void }} GameStore */
+
+/**
+ * A place to keep one game.
+ * @param {string} key  localStorage key
+ * @param {string} [tag]  e.g. the Daily Deal's date: a save with another tag is ignored
+ * @returns {GameStore}
+ */
+export function gameStore(key, tag) {
   return {
-    state: saved.state,
-    history: saved.history,
-    elapsedMs: Number.isFinite(saved.elapsedMs) ? saved.elapsedMs : 0,
-    gameId: Number.isInteger(saved.gameId) ? saved.gameId : null,
+    load() {
+      const saved = /** @type {any} */ (readJSON(key));
+      const valid =
+        saved &&
+        typeof saved === 'object' &&
+        (tag === undefined || saved.tag === tag) &&
+        saved.state &&
+        Array.isArray(saved.state.tableau) &&
+        saved.state.tableau.length === 7 &&
+        Array.isArray(saved.state.stock) &&
+        Array.isArray(saved.state.waste) &&
+        saved.state.foundations &&
+        Array.isArray(saved.history);
+      if (!valid) return null;
+      return {
+        state: saved.state,
+        history: saved.history,
+        elapsedMs: Number.isFinite(saved.elapsedMs) ? saved.elapsedMs : 0,
+        gameId: Number.isInteger(saved.gameId) ? saved.gameId : null,
+      };
+    },
+    save(game) {
+      writeJSON(key, { ...game, tag, history: game.history.slice(-SAVED_UNDO_STEPS) });
+    },
+    clear() {
+      writeJSON(key, undefined);
+    },
   };
 }
 
-/** @param {SavedGame} game */
-export function saveGame(game) {
-  writeJSON(KEY, { ...game, history: game.history.slice(-SAVED_UNDO_STEPS) });
-}
+/** The player's own game. */
+export const savedGame = gameStore('savedGame');
 
-export function clearSavedGame() {
-  writeJSON(KEY, undefined);
-}
+/** Today's Daily Deal, if it's the one for `date`. */
+export const savedDailyGame = (/** @type {string} */ date) => gameStore('savedDaily', date);

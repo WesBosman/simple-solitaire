@@ -32,6 +32,20 @@ bun run db:migrate   # apply new files in migrations/ to the live D1 database
 The site is a Cloudflare Worker with static assets. Only `/api/*` runs code; every other
 path is a static file. `.assetsignore` keeps the server code, tests and data from being published.
 
+## Daily Deals
+
+`/?daily` plays today's Daily Deal: the same deal for everyone, by the player's local
+date, always Draw 1. The deals in `deals/YYYY.json` come from the
+[simple-solitaire-solver](https://github.com/WesBosman/simple-solitaire-solver) repo, which
+proves each one winnable. To update them:
+
+```sh
+cp ../simple-solitaire-solver/deals/*.json deals/
+```
+
+Progress in the Daily is saved apart from the player's own game, and Daily results have
+their own tab in Statistics (`web/daily.js`).
+
 ## Tests
 
 ```sh

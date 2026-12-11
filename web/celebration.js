@@ -19,14 +19,15 @@ const CONFETTI_RAIN_MS = 6000;
  *   showFoundation: (suit: SuitName, cards: Card[]) => void,
  *   summary: string,
  *   onPlayAgain: () => void,
+ *   playAgainLabel?: string,
  *   random?: () => number,
  * }} options
  *   `foundations` in left-to-right order, cards ace first.
  *   `showFoundation` is called with the cards left as each one leaves.
  * @returns {{ stop(): void }}
  */
-export function celebrateWin({ foundations, showFoundation, summary, onPlayAgain, random = Math.random }) {
-  const banner = showBanner(summary, onPlayAgain);
+export function celebrateWin({ foundations, showFoundation, summary, onPlayAgain, playAgainLabel = 'Play again', random = Math.random }) {
+  const banner = showBanner(summary, onPlayAgain, playAgainLabel);
   const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   if (reduceMotion) return { stop: () => banner.remove() };
 
@@ -45,7 +46,7 @@ export function celebrateWin({ foundations, showFoundation, summary, onPlayAgain
 // Banner
 // ---------------------------------------------------------------------------
 
-function showBanner(/** @type {string} */ summary, /** @type {() => void} */ onPlayAgain) {
+function showBanner(/** @type {string} */ summary, /** @type {() => void} */ onPlayAgain, /** @type {string} */ playAgainLabel) {
   const banner = document.createElement('div');
   banner.className = 'win-banner';
   banner.setAttribute('role', 'status');
@@ -54,6 +55,7 @@ function showBanner(/** @type {string} */ summary, /** @type {() => void} */ onP
     <p class="win-summary"></p>
     <button type="button" class="win-play-again">Play again</button>`;
   /** @type {HTMLElement} */ (banner.querySelector('.win-summary')).textContent = summary;
+  /** @type {HTMLElement} */ (banner.querySelector('.win-play-again')).textContent = playAgainLabel;
   banner.querySelector('button')?.addEventListener('click', onPlayAgain);
   document.body.appendChild(banner);
   return banner;

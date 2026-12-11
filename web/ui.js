@@ -6,6 +6,7 @@
 import {
   SUITS,
   canAutoComplete,
+  dealDeck,
   drawFromStock,
   findCard,
   flipTopCard,
@@ -19,9 +20,10 @@ import {
 } from '../core/solitaire.js';
 import { createGameClock, formatElapsed } from '../core/clock.js';
 import { celebrateWin } from './celebration.js';
+import { dailyWin, difficultyLabel, loadDailyDeal, localDateKey, recordDailyPlayed, recordDailyWin } from './daily.js';
 import { createSession } from './session.js';
 import { applySettings, createSettingsPanel, loadSettings } from './settings.js';
-import { clearSavedGame, loadSavedGame, saveGame } from './saved-game.js';
+import { savedDailyGame, savedGame } from './saved-game.js';
 import { createStatsPanel, recordResult } from './stats.js';
 
 /** @typedef {import('../core/solitaire.js').Card} Card */
@@ -54,9 +56,15 @@ const CELEBRATION_DELAY_MS = 400;
  *   autoCompleteDelay?: number,
  *   clockTickMs?: number,
  *   onPlayAgain?: () => void,
+ *   daily?: import('./daily.js').DailyDeal,
+ *   onOpenDaily?: () => void,
+ *   onLeaveDaily?: () => void,
  * }} [options]
  *   `state` plays a given game. Without it the game saved in this browser
  *   carries on if there is one, otherwise a new one is dealt.
+ *   `daily` plays that Daily Deal instead (always Draw 1), picking up the
+ *   player's saved progress in it. It's saved apart from their own game.
+ *   `onOpenDaily` and `onLeaveDaily` switch between the two (the Daily button).
  *   `settings` defaults to the ones saved in this browser.
  *   `now` is the time source for the game clock (ms, like Date.now).
  *   `autoCompleteDelay` is the pause in ms between cards when auto-completing.
@@ -72,9 +80,18 @@ export function startGame({
   autoCompleteDelay = AUTO_COMPLETE_DELAY_MS,
   clockTickMs = CLOCK_TICK_MS,
   onPlayAgain = () => location.reload(),
+  daily,
+  onOpenDaily = () => location.assign('/?daily'),
+  onLeaveDaily = () => location.assign('/'),
 } = {}) {
-  const resumed = state ? null : loadSavedGame();
-  state = state ?? resumed?.state ?? newGame({ random, drawCount: settings.drawCount });
+  const store = daily ? savedDailyGame(daily.date) : savedGame;
+  const resumed = state && !daily ? null : store.load();
+  state =
+    resumed?.state ??
+    (daily ? dealDeck(daily.deck, 1) : state) ??
+    newGame({ random, drawCount: settings.drawCount });
+  // After a Daily Deal, Play again goes back to the player's own game.
+  if (daily) onPlayAgain = onLeaveDaily;
   const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
   const game = $('game');
   const deckEl = $('deck');
@@ -88,8 +105,25 @@ export function startGame({
   const undoButton = /** @type {HTMLButtonElement} */ ($('undo'));
   const newGameButton = $('new-game');
   const confirmEl = $('new-game-confirm');
+  const dailyButton = $('daily');
+  const dailyInfo = $('daily-info');
 
   applySettings(settings);
+  document.body.dataset.mode = daily ? 'daily' : 'game';
+  dailyButton.textContent = daily ? 'My game' : 'Daily';
+  dailyButton.setAttribute('aria-label', daily ? 'Back to my game' : "Play today's Daily Deal");
+  const showDailyInfo = () => {
+    if (!daily) {
+      dailyInfo.hidden = true;
+      return;
+    }
+    const won = dailyWin(daily.date);
+    const parts = [`Daily Deal #${daily.number}`, difficultyLabel(daily.difficulty), `Par ${daily.moves} moves`];
+    if (won) parts.push(`Solved in ${formatElapsed(won.elapsedMs ?? 0)}`);
+    dailyInfo.textContent = parts.join(' \u00b7 ');
+    dailyInfo.hidden = false;
+  };
+  showDailyInfo();
   for (const suit of SUITS) foundationEls[suit].style.color = suitColor[suit === 'heart' || suit === 'diamond' ? 'red' : 'black'];
 
   let finished = false;
@@ -231,17 +265,17 @@ export function startGame({
    * no moves yet, or a finished one, isn't kept.
    */
   function persist() {
-    if (history.length === 0 || finished) clearSavedGame();
-    else saveGame({ state, history, elapsedMs: clock.elapsedMs, gameId: session.id ?? null });
+    if (history.length === 0 || finished) store.clear();
+    else store.save({ state, history, elapsedMs: clock.elapsedMs, gameId: session.id ?? null });
   }
 
   /** Leave this game for a new one; one under way counts as a loss. */
   function dealNewGame() {
-    if (history.length > 0 && !finished) {
+    if (history.length > 0 && !finished && !daily) {
       recordResult(drawCount(), { won: false, elapsedMs: clock.elapsedMs, moves: state.moveCount });
     }
     finished = true; // nothing more to save or report for this game
-    clearSavedGame();
+    store.clear();
     window.removeEventListener('beforeunload', onUnload);
     session.end(false, state.moveCount);
     onPlayAgain();
@@ -260,6 +294,7 @@ export function startGame({
     if (moved) {
       startClock();
       history.push(before);
+      if (daily && history.length === 1) recordDailyPlayed(daily.date);
       persist();
     }
     return moved;
@@ -299,8 +334,14 @@ export function startGame({
       renderClock();
       window.removeEventListener('beforeunload', onUnload);
       session.end(true, state.moveCount);
-      recordResult(drawCount(), { won: true, elapsedMs: clock.elapsedMs, moves: state.moveCount });
-      clearSavedGame();
+      const result = { won: true, elapsedMs: clock.elapsedMs, moves: state.moveCount };
+      if (daily) {
+        recordDailyWin(daily.date, result);
+        showDailyInfo();
+      } else {
+        recordResult(drawCount(), result);
+      }
+      store.clear();
       celebrationTimer = setTimeout(celebrate, CELEBRATION_DELAY_MS);
     } else if (canAutoComplete(state) && !autoCompleting) {
       autoComplete();
@@ -317,7 +358,12 @@ export function startGame({
     celebration = celebrateWin({
       foundations,
       showFoundation: renderFoundation,
-      summary: `${formatElapsed(clock.elapsedMs)} \u00b7 ${state.moveCount} moves`,
+      summary: [
+        ...(daily ? [`Daily Deal #${daily.number}`] : []),
+        formatElapsed(clock.elapsedMs),
+        `${state.moveCount} moves`,
+      ].join(' \u00b7 '),
+      playAgainLabel: daily ? 'Back to my game' : 'Play again',
       onPlayAgain,
     });
   }
@@ -500,18 +546,28 @@ export function startGame({
   });
   $('cancel-new-game').addEventListener('click', () => (confirmEl.hidden = true));
 
+  // Daily: open today's deal, or go back to the player's own game. Either way
+  // this game is saved first and is still there when they come back.
+  dailyButton.addEventListener('click', () => {
+    persist();
+    window.removeEventListener('beforeunload', onUnload);
+    session.end(false, state.moveCount);
+    (daily ? onLeaveDaily : onOpenDaily)();
+  });
+
   // Settings. A new Draw 1/3 choice applies straight away if the game hasn't
   // started, and otherwise from the next game, as in the iPhone app.
   const isUnderWay = () => history.length > 0 || finished;
   const settingsPanel = createSettingsPanel({
     settings,
     onChange(_, changed) {
-      if (changed === 'drawCount' && !isUnderWay()) {
+      if (changed === 'drawCount' && !isUnderWay() && !daily) {
         state.drawCount = settings.drawCount;
         render();
       }
     },
     drawNote() {
+      if (daily) return 'Daily Deals are always Draw 1. This setting is for your own games.';
       if ((state.drawCount ?? 1) !== settings.drawCount) {
         return `Your next game will draw ${settings.drawCount === 1 ? '1 card' : '3 cards'} at a time.`;
       }
@@ -521,7 +577,7 @@ export function startGame({
     },
   });
   $('open-settings').addEventListener('click', () => settingsPanel.open());
-  const statsPanel = createStatsPanel({ drawCount });
+  const statsPanel = createStatsPanel({ initialMode: () => (daily ? 'daily' : drawCount()) });
   $('open-stats').addEventListener('click', () => statsPanel.open());
 
   render();
@@ -559,4 +615,20 @@ function cardHtml(card) {
         <text x="100" y="130" text-anchor="end" class="card-rank">${card.cardString}</text>
       </svg>
     </div>`;
+}
+
+/**
+ * Play today's Daily Deal (the player's local date). If there's no deal for
+ * today, or it can't be loaded, the player's own game starts instead, with a
+ * note saying why.
+ * @param {Parameters<typeof startGame>[0] & { today?: string, fetchImpl?: typeof fetch }} [options]
+ */
+export async function startDailyGame({ today = localDateKey(), fetchImpl, ...options } = {}) {
+  const daily = await loadDailyDeal(today, fetchImpl);
+  if (daily) return startGame({ ...options, daily });
+  const game = startGame(options);
+  const info = /** @type {HTMLElement} */ (document.getElementById('daily-info'));
+  info.textContent = "Today's Daily Deal couldn't be loaded. Here's your own game.";
+  info.hidden = false;
+  return game;
 }

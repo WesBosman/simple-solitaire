@@ -73,6 +73,9 @@ type StartOptions = {
   now?: () => number;
   clockTickMs?: number;
   onPlayAgain?: () => void;
+  daily?: { date: string; number: number; difficulty: string; deck: string; moves: number };
+  onOpenDaily?: () => void;
+  onLeaveDaily?: () => void;
 };
 let previousGame: { destroy(): void } | null = null;
 
@@ -240,7 +243,7 @@ export async function loadApp(seed: number, options: StartOptions = {}) {
       const el = $('stats');
       return el.hidden ? null : el;
     },
-    showStatsFor(mode: 1 | 3) {
+    showStatsFor(mode: 1 | 3 | 'daily') {
       (document.querySelector(`button[data-stats-mode="${mode}"]`) as HTMLButtonElement).click();
     },
     /** The Statistics panel's numbers, e.g. { Played: '2', 'Win rate': '50%' }. */
@@ -251,6 +254,16 @@ export async function loadApp(seed: number, options: StartOptions = {}) {
           tile.querySelector('.stat-value')!.textContent,
         ]),
       );
+    },
+    dailyButton() {
+      return $('daily') as HTMLButtonElement;
+    },
+    dailyInfo() {
+      const el = $('daily-info');
+      return el.hidden ? null : el.textContent;
+    },
+    newGameShown() {
+      return document.body.dataset.mode !== 'daily';
     },
     stockIsEmpty() {
       return $('deck').querySelector('.deck-card') === null;
