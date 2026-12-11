@@ -141,18 +141,6 @@ describe('moving cards between columns', () => {
     expect(app.isFaceUp(app.topOfColumn(3))).toBe(true);
   });
 
-  test('cards cannot be dragged onto a foundation', async () => {
-    const { app } = await findSeed((a) => COLUMNS.some((i) => parseCardId(a.topOfColumn(i).id).rank === 0));
-    const col = COLUMNS.find((i) => parseCardId(app.topOfColumn(i).id).rank === 0)!;
-    const ace = app.topOfColumn(col);
-    const before = app.columnIds(col);
-
-    app.drag(ace, app.foundationEl(parseCardId(ace.id).suitName));
-
-    expect(app.columnIds(col)).toEqual(before);
-    expect(app.foundationTop(parseCardId(ace.id).suitName)).toBeNull();
-  });
-
   test('only a king can be dropped into an empty column', async () => {
     // Need: column 1's single card can move somewhere, and a king sits on top of another column.
     const { app } = await findSeed((a) => {
@@ -257,6 +245,47 @@ describe('foundations', () => {
 
     expect(app.foundationTop(parseCardId(ace).suitName)!.id).toBe(ace);
     expect(app.wasteTop()!.id).toBe(first);
+  });
+
+  test('an ace dragged onto any foundation goes to its own suit\'s pile', async () => {
+    const { app } = await findSeed((a) => aceOnTop(a) !== undefined);
+    const col = aceOnTop(app)!;
+    const ace = app.topOfColumn(col).id;
+    const suit = parseCardId(ace).suitName;
+    const other = (['spade', 'heart', 'club', 'diamond'] as const).find((s) => s !== suit)!;
+    const before = app.columnIds(col);
+
+    app.drag(app.topOfColumn(col), app.foundationEl(other));
+
+    expect(app.foundationTop(suit)!.id).toBe(ace);
+    expect(app.foundationTop(other)).toBeNull();
+    expect(app.columnIds(col)).toEqual(before.slice(0, -1));
+    expect(document.querySelector('.drag-ghost')).toBeNull();
+    // It's a move like any other: Undo puts the ace back.
+    app.undo();
+    expect(app.columnIds(col)).toEqual(before);
+    expect(app.foundationTop(suit)).toBeNull();
+  });
+
+  test('a card that is not next for its pile goes back when dropped on a foundation', async () => {
+    const { app } = await findSeed((a) => parseCardId(a.topOfColumn(6).id).rank > 0);
+    const before = app.columnIds(6);
+    const card = parseCardId(before.at(-1)!);
+    app.drag(app.topOfColumn(6), app.foundationEl(card.suitName));
+    expect(app.columnIds(6)).toEqual(before);
+    expect(app.foundationTop(card.suitName)).toBeNull();
+    expect(app.undoButton().disabled).toBe(true); // nothing happened
+  });
+
+  test('a stack of cards cannot be dropped on a foundation', async () => {
+    // Build a two-card stack, then try to drag it home by its lower card.
+    const { app } = await findSeed((a) => tableauMoves(a).length > 0);
+    const { from, to } = tableauMoves(app)[0];
+    app.drag(app.topOfColumn(from), app.topOfColumn(to));
+    const stack = app.columnIds(to);
+    const lower = app.column(to)[stack.length - 2];
+    app.drag(lower, app.foundationEl('spade'));
+    expect(app.columnIds(to)).toEqual(stack);
   });
 
   test('foundations build up in rank order: ace then two', async () => {

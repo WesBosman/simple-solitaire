@@ -242,7 +242,11 @@ export function startGame({
 
   /** Re-render, sliding the given card from where it was drawn before. */
   function renderAnimated(/** @type {string} */ cardId) {
-    const before = document.getElementById(cardId)?.getBoundingClientRect();
+    slideFrom(cardId, document.getElementById(cardId)?.getBoundingClientRect());
+  }
+
+  /** Re-render, sliding the given card from `before` (a rect on screen) to its new place. */
+  function slideFrom(/** @type {string} */ cardId, /** @type {DOMRect | undefined} */ before) {
     render();
     const el = document.getElementById(cardId);
     if (!before || !el) return;
@@ -452,7 +456,12 @@ export function startGame({
   );
 
   // Drag a face-up card (and the cards on top of it) to another column.
-  /** @type {null | { pointerId: number, cardId: string, from: Source, startX: number, startY: number, ghost: HTMLElement | null, originLeft: number, originTop: number, dropColumn: number }} */
+  /**
+   * `dropColumn` is the column under the pointer (-1 for none); `onFoundations`
+   * is true over any of the four foundations, which all take any suit's card
+   * and pass it to its own pile.
+   * @type {null | { pointerId: number, cardId: string, from: Source, startX: number, startY: number, ghost: HTMLElement | null, originLeft: number, originTop: number, dropColumn: number, onFoundations: boolean }}
+   */
   let drag = null;
 
   game.addEventListener('pointerdown', (e) => {
@@ -473,6 +482,7 @@ export function startGame({
       originLeft: rect.left,
       originTop: rect.top,
       dropColumn: -1,
+      onFoundations: false,
     };
     el.setPointerCapture?.(e.pointerId);
     document.addEventListener('pointermove', onPointerMove, { passive: false });
@@ -517,11 +527,12 @@ export function startGame({
     const under = document.elementFromPoint(e.clientX, e.clientY);
     const column = under?.closest('.bottom-column');
     drag.dropColumn = column ? columnEls.indexOf(/** @type {HTMLElement} */ (column)) : -1;
+    drag.onFoundations = Boolean(under?.closest('#completed-stacks'));
   }
 
   function onPointerUp(/** @type {PointerEvent} */ e) {
     if (!drag || e.pointerId !== drag.pointerId) return;
-    endDrag(e, drag.ghost !== null && drag.dropColumn !== -1);
+    endDrag(e, drag.ghost !== null && (drag.dropColumn !== -1 || drag.onFoundations));
   }
 
   function onPointerCancel(/** @type {PointerEvent} */ e) {
@@ -534,9 +545,25 @@ export function startGame({
     document.removeEventListener('pointermove', onPointerMove);
     document.removeEventListener('pointerup', onPointerUp);
     document.removeEventListener('pointercancel', onPointerCancel);
-    const { ghost, from, dropColumn } = drag;
+    const { ghost, from, dropColumn, onFoundations, cardId } = drag;
     drag = null;
     if (!ghost) return; // a tap, not a drag: leave the DOM alone so double-taps work
+
+    // Dropped on a foundation: the card goes to its own suit's pile, whichever
+    // one it landed on, sliding over from where it was let go.
+    if (drop && onFoundations) {
+      const droppedAt = document.getElementById(cardId)?.getBoundingClientRect();
+      const moved = play(() => moveToFoundation(state, from));
+      ghost.remove();
+      if (moved) {
+        slideFrom(cardId, droppedAt);
+        afterMove();
+      } else {
+        render(); // not next for its pile, or more than one card: back where it came from
+      }
+      e.preventDefault();
+      return;
+    }
 
     const moved = drop && play(() => moveToTableau(state, from, dropColumn));
     ghost.remove();
