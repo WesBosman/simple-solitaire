@@ -632,10 +632,10 @@ describe('new game', () => {
 });
 
 describe('links', () => {
-  test('the toolbar links to the rules, support and privacy pages', async () => {
+  test('the toolbar links to the iPhone app and the rules, support and privacy pages', async () => {
     await loadApp(1);
     const links = Array.from(document.querySelectorAll('.site-links a')).map((a) => a.getAttribute('href'));
-    expect(links).toEqual(['/rules', '/support', '/privacy']);
+    expect(links).toEqual(['https://apps.apple.com/app/id6842259140', '/rules', '/support', '/privacy']);
   });
 });
 
