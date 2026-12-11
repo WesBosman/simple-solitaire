@@ -25,8 +25,9 @@ a { color: #8a5f12; }
 .site-nav .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--cream); text-decoration: none; font-size: 21px; font-weight: 600; }
 .brand img { border-radius: 8px; }
-.site-nav nav { display: flex; gap: 20px; }
-.site-nav nav a { color: var(--cream); text-decoration: none; opacity: .8; font-size: 15px; }
+.site-nav nav { display: flex; flex-wrap: wrap; column-gap: 20px; row-gap: 4px; padding-bottom: 8px; }
+.site-nav nav a { color: var(--cream); text-decoration: none; opacity: .8; font-size: 15px; white-space: nowrap; }
+@media (max-width: 420px) { .site-nav nav { column-gap: 14px; } }
 .site-nav nav a:hover, .site-nav nav a[aria-current="page"] { opacity: 1; color: var(--brass); }
 
 .page-hero { background: radial-gradient(ellipse at 50% 0%, var(--felt-light), var(--felt) 75%); color: var(--cream); padding: 48px 0 56px; }
@@ -48,6 +49,9 @@ a { color: #8a5f12; }
 .contact { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 8px 24px 24px; margin-bottom: 12px; }
 .button { display: inline-block; background: var(--felt); color: var(--cream); text-decoration: none; padding: 12px 22px; border-radius: 999px; font-weight: 600; }
 .button:hover { background: var(--felt-light); }
+/* On the dark header: brass, so it stands out */
+.page-hero .button { background: var(--brass); color: var(--felt); margin-top: 20px; }
+.page-hero .button:hover { background: var(--cream); }
 .faq-group details { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 18px; margin: 10px 0; }
 .faq-group summary { cursor: pointer; font-weight: 600; }
 .faq-group details p { margin: 10px 0 2px; }

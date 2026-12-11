@@ -370,7 +370,7 @@ body {
     border: none;
     border-radius: 999px;
     background: #facc15;
-    color: #1E5C3A;
+    color: var(--on-gold);
     cursor: pointer;
 }
 .win-play-again:hover {
@@ -428,7 +428,7 @@ body {
 /* Daily Deal: gold, so it stands apart from the game's own buttons */
 #toolbar #daily {
     background: #facc15;
-    color: #1E5C3A;
+    color: var(--on-gold);
 }
 #toolbar #daily:hover {
     background: #fde047;
@@ -503,7 +503,7 @@ body[data-mode="daily"] #new-game {
 }
 .confirm button.primary {
     background: #facc15;
-    color: #1E5C3A;
+    color: var(--on-gold);
 }
 .confirm button.primary:hover {
     background: #fde047;
@@ -575,12 +575,14 @@ body[data-mode="daily"] #new-game {
 /* Tables: Classic Green (the default) and Midnight */
 :root, [data-theme="felt"] {
     --panel-color: #143a26;
+    --on-gold: #1E5C3A; /* text on the gold buttons */
     --slot-red: var(--suit-red-color);
     --slot-black: var(--suit-black-color);
 }
 [data-theme="midnight"] {
     --board-color: #1B2840;
     --panel-color: #0f1726;
+    --on-gold: #1B2840;
     --slot-red: #CF3434;
     --slot-black: rgba(233, 237, 245, 0.6);
 }
@@ -685,7 +687,7 @@ body[data-draw-pile="right"] {
 }
 .segmented button[aria-pressed="true"] {
     background: #facc15;
-    color: #1E5C3A;
+    color: var(--on-gold);
 }
 .note {
     margin: 0.4rem 0 0;
@@ -727,14 +729,14 @@ body[data-draw-pile="right"] {
 }
 .table-swatch[data-theme="felt"] { background: #1E5C3A; }
 .table-swatch[data-theme="midnight"] { background: #1B2840; }
-.panel-done {
+.panel .panel-done {
     display: block;
     margin: 1.25rem auto 0;
     padding: 0.4rem 2rem;
     border: none;
     border-radius: 999px;
     background: #facc15;
-    color: #1E5C3A;
+    color: var(--on-gold);
     font-weight: 700;
 }
 @media (max-width: 768px) {
